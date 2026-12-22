@@ -10,6 +10,7 @@ import {
   NotFoundError,
   parseChannelNames,
   postPersonMessage,
+  ValidationError,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 
@@ -43,6 +44,15 @@ test("a message stores the channel each #name means, so a renamed channel still 
 
   // No #name of a channel: no key at all.
   expect((await post(f.owner.id, "sem canal #nada")).meta.channelRefs).toBeUndefined();
+});
+
+test("a channel named in another script links, words written on to it included", async () => {
+  const sales = await createChannel(f.db, f.owner.id, f.org.id, { name: "영업".normalize("NFD") });
+  expect(sales.name).toBe("영업");
+  expect((await post(f.owner.id, "#영업에서 봐요, #42번은 아직")).meta.channelRefs).toEqual({ 영업: sales.id });
+  expect((await createChannel(f.db, f.owner.id, f.org.id, { name: "Маркетинг" })).name).toBe("маркетинг");
+  for (const name of ["영업 회의", "영업!", "ação", "-영업"])
+    await expect(createChannel(f.db, f.owner.id, f.org.id, { name })).rejects.toBeInstanceOf(ValidationError);
 });
 
 test("a private channel is stored only in a message posted in it; archived ones are stored", async () => {
