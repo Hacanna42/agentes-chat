@@ -19,6 +19,7 @@ import {
   type ComputerBrainLink,
   GrokBrain,
   hubBrainLink,
+  listedCodexEffort,
   OpencodeBrain,
 } from "../src/brains/codex";
 import { computerPrompt } from "../src/brains/prompt";
@@ -52,6 +53,7 @@ function link(opts: {
   version?: string | null;
   online?: boolean;
   events?: BrainEvent[];
+  models?: { id: string; efforts?: string[] }[];
   fail?: Error;
   protocol?: number;
   os?: string;
@@ -65,7 +67,15 @@ function link(opts: {
         execAllowed: true,
         ...(opts.protocol !== undefined ? { protocol: opts.protocol } : {}),
         ...(opts.os ? { os: opts.os } : {}),
-        executors: opts.version === null ? {} : { codex: { version: opts.version ?? "codex-cli 0.170.0" } },
+        executors:
+          opts.version === null
+            ? {}
+            : {
+                codex: {
+                  version: opts.version ?? "codex-cli 0.170.0",
+                  ...(opts.models ? { models: opts.models } : {}),
+                },
+              },
       };
     },
     async turn(_machineId, request, { onEvent }) {
@@ -88,6 +98,29 @@ async function collect(it: AsyncIterable<BrainEvent>) {
   for await (const e of it) out.push(e);
   return out;
 }
+
+test("a turn asks for the effort its computer's Codex lists for the model, else at most high", async () => {
+  const models = [
+    { id: "gpt-9", efforts: ["low", "medium", "high", "xhigh", "max", "ultra"] },
+    { id: "gpt-9-mini", efforts: ["low", "medium", "high", "xhigh"] },
+    { id: "gpt-9-old" },
+  ];
+  const sent = async (model: string, over: Parameters<typeof link>[0]) => {
+    const l = link({ ...over, events: [{ type: "done", text: "ok" }] });
+    await collect(
+      new CodexBrain({ link: l, mcp: async () => ({ token: "t" }) }).run(turn({ model, effort: "max" }), io()),
+    );
+    return l.sent[0]?.effort;
+  };
+  expect(await sent("gpt-9", { models })).toBe("max");
+  expect(await sent("gpt-9-mini", { models })).toBe("xhigh");
+  expect(await sent("gpt-9-old", { models })).toBe("high");
+  // An older runner lists no efforts.
+  expect(await sent("gpt-9", {})).toBe("high");
+  expect(listedCodexEffort("xhigh", "gpt-9", models)).toBe("xhigh");
+  expect(listedCodexEffort("medium", undefined, models)).toBe("medium");
+  expect(listedCodexEffort(undefined, "gpt-9", models)).toBeUndefined();
+});
 
 test("on Windows a runner before CODEX_WINDOWS_PROTOCOL refuses every Codex turn: too old there, nothing sent", async () => {
   const brain = (l: ComputerBrainLink) => new CodexBrain({ link: l, mcp: async () => ({ token: "t" }) });
@@ -352,8 +385,8 @@ test("accounts (ADR 0041): account and effort go to a runner that knows them; a 
     collect(new CodexBrain({ link: l, mcp: async () => ({ token: "t" }) }).run(t, io()));
 
   const current = link({ protocol: 13, events: [{ type: "done", text: "ok" }] });
-  await run(current, turn({ account, effort: "max" }));
-  expect(current.sent[0]).toMatchObject({ kind: "codex", account: ACCOUNT, effort: "max" });
+  await run(current, turn({ account, effort: "high" }));
+  expect(current.sent[0]).toMatchObject({ kind: "codex", account: ACCOUNT, effort: "high" });
 
   // An older runner: the effort is dropped, an account can't run there.
   const old = link({ protocol: 12, events: [{ type: "done", text: "ok" }] });
