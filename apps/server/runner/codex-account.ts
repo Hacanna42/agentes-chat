@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { CURSOR_MODEL_LIMITS, type CursorModelInfo, isBrainEffort } from "@agenteschat/adapters/machine-protocol";
+import { CURSOR_MODEL_LIMITS, type CursorModelInfo } from "@agenteschat/adapters/machine-protocol";
 import { CodexAppClient, codexAtLeast } from "./brain-codex-app";
 import { type CodexSignIn, codexAccountOf } from "./codex-sign-in";
 import { codexLaunch } from "./codex-windows";
@@ -67,8 +67,8 @@ export async function readCodexAccount(opts: {
 }
 
 /**
- * Codex's `model/list` answer (`data[]`: `model`, `displayName`, `hidden`, `supportedReasoningEfforts`): the models it
- * offers with the efforts each takes, hidden ones left out.
+ * Codex's `model/list` answer (`data[]`: `model`, `displayName`, `hidden`, `supportedReasoningEfforts` as
+ * `{ reasoningEffort }`): the models it offers with the levels each takes, hidden ones left out.
  */
 export function parseCodexModels(result: unknown): CursorModelInfo[] {
   const data = (result as { data?: unknown } | null)?.data;
@@ -83,9 +83,12 @@ export function parseCodexModels(result: unknown): CursorModelInfo[] {
   }[]) {
     const id = m?.model ?? m?.id;
     if (typeof id !== "string" || m.hidden === true) continue;
-    const efforts = (Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : [])
-      .map((e: { reasoningEffort?: unknown } | null) => e?.reasoningEffort)
-      .filter(isBrainEffort);
+    const efforts = Array.isArray(m.supportedReasoningEfforts)
+      ? m.supportedReasoningEfforts.flatMap((e: unknown) => {
+          const level = typeof e === "string" ? e : (e as { reasoningEffort?: unknown } | null)?.reasoningEffort;
+          return typeof level === "string" ? [level] : [];
+        })
+      : [];
     out.push({
       id,
       ...(typeof m.displayName === "string" ? { label: m.displayName } : {}),

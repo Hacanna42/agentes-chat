@@ -48,6 +48,10 @@ export function effortLevelsFor(
 ): readonly EffortLevel[] {
   const option = options.find((o) => o.kind === kind);
   const value = model ?? option?.defaultModel;
+  const found = option?.models.find((m) => m.value === value);
+  // The levels the brain's own CLI or account listed for it (Claude Code, Codex, a Devin family, ADR 0253) come first:
+  // they are what it takes today.
+  if (kind !== "model" && found?.efforts?.length) return EFFORT_LEVELS.filter((l) => found.efforts?.includes(l));
   const plan = kind === "claude_code" && planOf(source?.provider);
   const listed =
     kind === "model"
@@ -56,9 +60,6 @@ export function effortLevelsFor(
         ? planModel(plan, model).efforts
         : undefined;
   if (listed) return EFFORT_LEVELS.filter((l) => listed.includes(l));
-  const found = option?.models.find((m) => m.value === value);
-  // The levels its CLI listed for it: a Devin family's (ADR 0253), a Codex model's (ADR 0041).
-  if (found?.efforts?.length) return EFFORT_LEVELS.filter((l) => found.efforts?.includes(l));
   // An Antigravity slug's catalog id drops the level it names (`gemini-4-argon-high` → `gemini-4-argon`).
   if (kind === "antigravity" && !antigravityTakesEffort(value)) return [];
   return effortLevelsOf(kind, found?.modelId ?? value ?? null);
