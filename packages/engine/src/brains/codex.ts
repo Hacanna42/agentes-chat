@@ -23,6 +23,7 @@ import {
 } from "@agenteschat/adapters";
 import { listedEffort } from "@agenteschat/providers/catalog";
 import { antigravityTakesEffort } from "@agenteschat/providers/plans";
+import { defaultBrainModel } from "../brain-settings";
 import { fetchesCli } from "../cli-fetch";
 import type { CodeSetup } from "../git/machine";
 import type { MachineCaller } from "../machine-hub";
@@ -81,15 +82,16 @@ import {
  */
 
 /**
- * The effort a Codex turn asks for: the nearest its computer's Codex lists for the model. A model it lists none for
- * (an older runner, a name typed by hand) stops at high.
+ * The effort a Codex turn asks for: the nearest its computer's Codex lists for the model, or for the default the
+ * picker shows when nobody picked one. A model it lists none for (an older runner, a name typed by hand) stops at high.
  */
 export function listedCodexEffort(
   effort: BrainEffort | undefined,
   model: string | null | undefined,
   listed: readonly { id: string; efforts?: string[] }[] = [],
 ): BrainEffort | undefined {
-  const levels = listed.find((m) => m.id === model)?.efforts;
+  const chosen = model ?? defaultBrainModel("codex");
+  const levels = listed.find((m) => m.id === chosen)?.efforts;
   return effort && listedEffort(effort, levels?.length ? levels : ["low", "medium", "high"]);
 }
 

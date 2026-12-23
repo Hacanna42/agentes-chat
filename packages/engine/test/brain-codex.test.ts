@@ -13,6 +13,7 @@ import {
   OPENCODE_ACP_PROTOCOL,
   type WireBrainEvent,
 } from "@agenteschat/adapters";
+import { defaultBrainModel } from "../src/brain-settings";
 import {
   type BrainTurnRequest,
   CodexBrain,
@@ -105,7 +106,7 @@ test("a turn asks for the effort its computer's Codex lists for the model, else 
     { id: "gpt-9-mini", efforts: ["low", "medium", "high", "xhigh"] },
     { id: "gpt-9-old" },
   ];
-  const sent = async (model: string, over: Parameters<typeof link>[0]) => {
+  const sent = async (model: string | undefined, over: Parameters<typeof link>[0]) => {
     const l = link({ ...over, events: [{ type: "done", text: "ok" }] });
     await collect(
       new CodexBrain({ link: l, mcp: async () => ({ token: "t" }) }).run(turn({ model, effort: "max" }), io()),
@@ -117,6 +118,10 @@ test("a turn asks for the effort its computer's Codex lists for the model, else 
   expect(await sent("gpt-9-old", { models })).toBe("high");
   // An older runner lists no efforts.
   expect(await sent("gpt-9", {})).toBe("high");
+  // Nobody picked a model: the levels of the default the picker shows.
+  const byDefault = [...models, { id: defaultBrainModel("codex") ?? "", efforts: ["medium", "high", "xhigh", "max"] }];
+  expect(await sent(undefined, { models: byDefault })).toBe("max");
+  expect(await sent(undefined, { models })).toBe("high");
   expect(listedCodexEffort("xhigh", "gpt-9", models)).toBe("xhigh");
   expect(listedCodexEffort("medium", undefined, models)).toBe("medium");
   expect(listedCodexEffort(undefined, "gpt-9", models)).toBeUndefined();
