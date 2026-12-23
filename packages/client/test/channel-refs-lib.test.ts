@@ -91,6 +91,12 @@ test("a channel named in any script: its rule, its links and its picker", () => 
   expect(resolveChannelRef("영업지원에", undefined, all)?.id).toBe("c-ss");
   expect(resolveChannelRef("eng에서", undefined, all)?.name).toBe("eng");
   expect(resolveChannelRef("engenharia", undefined, all)).toBeNull();
+  // Nor one of another script that puts spaces between words; Japanese and Thai run on, as Korean does.
+  const named = (...names: string[]) => names.map((name) => ({ id: name, name }));
+  expect(resolveChannelRef("программа", undefined, named("про"))).toBeNull();
+  expect(resolveChannelRef("προϊόντα", undefined, named("προ"))).toBeNull();
+  expect(resolveChannelRef("営業から", undefined, named("営業"))?.name).toBe("営業");
+  expect(resolveChannelRef("การตลาดครับ", undefined, named("การตลาด"))?.name).toBe("การตลาด");
   // "#42번" is still a number.
   expect(resolveChannelRef("42번", undefined, [{ id: "n", name: "42" }])).toBeNull();
   expect(channelQuery("봐요 #영", 5)).toEqual({ start: 3, query: "영" });

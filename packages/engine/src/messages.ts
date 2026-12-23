@@ -540,6 +540,9 @@ async function withNamedMentions(tx: Executor, input: NewMessage, body: string) 
   );
 }
 
+/** The most names one message looks channels up by: in a script that runs on, a word gives one per letter. */
+const MAX_CHANNEL_NAMES = 1000;
+
 /**
  * `#name` channel references in a message, lower-cased and de-duplicated, outside code and links (they stay as
  * typed), by the rule the apps share (`CHANNEL_REF`).
@@ -552,8 +555,9 @@ export function parseChannelNames(body: string): string[] {
   const found = new Set<string>();
   for (const match of prose.matchAll(CHANNEL_REF)) {
     for (const name of channelRefNames(match[2] ?? "")) found.add(name);
+    if (found.size >= MAX_CHANNEL_NAMES) break;
   }
-  return [...found];
+  return [...found].slice(0, MAX_CHANNEL_NAMES);
 }
 
 /**

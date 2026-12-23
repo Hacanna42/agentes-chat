@@ -31,6 +31,12 @@ test("#names: lower case, once each, never in code, links, words or HTML entitie
   expect(parseChannelNames("# Título\n(#infra)")).toEqual(["infra"]);
   expect(parseChannelNames("fixed in PR #2025, see #42 and #1-2")).toEqual([]);
   expect(parseChannelNames("#2025-plan #fff")).toEqual(["2025-plan", "fff"]);
+  // Words that run on give a name per letter: a long message of them asks the database for only so many.
+  const long = Array.from({ length: 400 }, (_, i) => `#${String.fromCodePoint(0xac00 + i)}${"가".repeat(70)}`).join(
+    " ",
+  );
+  expect(parseChannelNames(`#영업에서 ${long}`).slice(0, 4)).toEqual(["영업에서", "영업에", "영업", "영"]);
+  expect(parseChannelNames(long).length).toBeLessThanOrEqual(1000);
 });
 
 test("a message stores the channel each #name means, so a renamed channel still links", async () => {
