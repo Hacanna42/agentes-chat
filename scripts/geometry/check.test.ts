@@ -14,7 +14,18 @@ import {
   SELF_TESTED,
   sliceOf,
 } from "./check";
-import { LIMIT, SCROLL_TWINS, SETTLE_TWINS, SIZES, scoreOf, scrollFaults, sizesAsked, TWINS } from "./shifts";
+import {
+  LIMIT,
+  placeOf,
+  SCROLL_TWINS,
+  SETTLE_TWINS,
+  SIZES,
+  STUCK_TWINS,
+  scoreOf,
+  scrollFaults,
+  sizesAsked,
+  TWINS,
+} from "./shifts";
 
 describe("geometry check", () => {
   test("CI's slices of the screens: each as large as the others, together every screen once", () => {
@@ -97,16 +108,16 @@ describe("geometry check", () => {
     }
   });
 
-  test("a screen that adds no new pair isn't laid out again, whatever order they came in", () => {
+  test("a screen that adds no new pair isn't laid out again, whatever order they came in", async () => {
     const html: Record<string, string> = {
       a: '<div class="a"><span class="c"></span></div>',
       b: '<div class="a"><span class="c"></span></div><div class="a"></div>',
       c: '<div class="a"><em></em></div>',
     };
-    expect(coverage(["c", "b", "a"], (name) => html[name] as string)).toEqual(["a", "c"]);
+    expect(await coverage(["c", "b", "a"], (name) => html[name] as string)).toEqual(["a", "c"]);
   });
 
-  test("the screens picked are few, still show every pair, and don't change with the order they came in", () => {
+  test("the screens picked are few, still show every pair, and don't change with the order they came in", async () => {
     const html: Record<string, string> = {
       a: "<p></p>",
       b: "<i></i>",
@@ -115,8 +126,8 @@ describe("geometry check", () => {
       e: "<u></u><b></b>",
     };
     const pick = (names: string[]) => coverage(names, (name) => html[name] as string);
-    expect(pick(["a", "b", "c", "d", "e"])).toEqual(["c", "d"]);
-    expect(pick(["e", "d", "c", "b", "a"])).toEqual(["c", "d"]);
+    expect(await pick(["a", "b", "c", "d", "e"])).toEqual(["c", "d"]);
+    expect(await pick(["e", "d", "c", "b", "a"])).toEqual(["c", "d"]);
   });
 
   test("--size: one size alone, every size without it, and no other word", () => {
@@ -158,11 +169,14 @@ describe("geometry check", () => {
       "toolheight",
       "factwrap",
       "undoinline",
+      "hintalone",
       "countfill",
     ])
       expect(SELF_TESTED).toContain(rule);
     // A calendar item never covers another: what meets sits beside it.
     expect(SELF_TESTED).toContain("calstack");
+    // An ⓘ follows its label's last word, never a line of its own under a label made a block.
+    for (const twin of ["bad-hintalone", "good-hintalone--wrap"]) expect(fixture).toContain(twin);
     // A count or a dot on an icon stands on its corner, a longer count too; on a plated button it stands on the plate.
     expect(SELF_TESTED).toContain("iconmark");
     for (const twin of ["bad-iconmark", "good-iconmark--long", "bad-iconmark--dot", "good-iconmark--plated"])
@@ -189,6 +203,8 @@ describe("geometry check", () => {
       "good-midword--name",
       "good-midword--address",
       "good-midword--long",
+      "good-midword--code",
+      "bad-midword--code",
       "good-midword--script",
     ])
       expect(fixture).toContain(twin);
@@ -202,11 +218,15 @@ describe("geometry check", () => {
     // or in a plain list, its options straight in the list or in a run of their own.
     for (const twin of ["good-menuitem--search", "good-menuitem--searchfield"]) expect(fixture).toContain(twin);
     expect(fixture).toContain("good-menuitem--tz");
+    // A list opened on its chosen row, scrolled past its first.
+    expect(fixture).toContain("good-menuitem--scrolled");
     for (const twin of ["bad-menuitem--ungrouped", "good-menuitem--ungrouped"]) expect(fixture).toContain(twin);
     // A search select's footer stands outside its list: a bare row there keeps a line's height beside a described one.
     expect(fixture).toContain("good-menuitem--foot");
     // A chip field grown to a second line of tokens is still the stack's height on its first.
     expect(fixture).toContain("good-fieldwidth--grown");
+    // A field that grows with its words is no measure of the others.
+    expect(fixture).toContain("good-fieldwidth--grows");
     for (const rule of SELF_TESTED) {
       expect(fixture).toContain(`bad-${rule}`);
       expect(fixture).toContain(`good-${rule}`);
@@ -226,13 +246,39 @@ describe("geometry check", () => {
     ]);
     expect(scoreOf({ entries: [], jumps: [] }).total).toBe(0);
     const fixture = readFileSync(join(import.meta.dir, "shifts-fixture.html"), "utf8");
-    for (const twins of [TWINS, SETTLE_TWINS])
+    for (const twins of [TWINS, SETTLE_TWINS, STUCK_TWINS])
       for (const twin of twins) {
         expect(fixture).toContain(twin);
         expect(twins).toContain(
           twin.startsWith("bad-") ? twin.replace("bad-", "good-") : twin.replace("good-", "bad-"),
         );
       }
+  });
+
+  test("a paused script's place is its source's where the build kept a map, else the script's own", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "shifts-place-"));
+    await Bun.write(join(dir, "loop.ts"), "\nexport function loop(turns: number) {\n  return turns.toFixed(1);\n}\n");
+    const built = await Bun.build({ entrypoints: [join(dir, "loop.ts")], minify: true, sourcemap: "external" });
+    const [script = "", map = ""] = await Promise.all(built.outputs.map((o) => o.text()));
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      // As the app's server: an address with no file behind it is answered with the page.
+      fetch: (req) => new Response(new URL(req.url).pathname === "/loop.js.map" ? map : "<!doctype html>"),
+    });
+    try {
+      const at = (name: string) => {
+        const location = { scriptId: "1", lineNumber: 0, columnNumber: script.indexOf(".toFixed") };
+        return placeOf({ functionName: "a", location }, `http://127.0.0.1:${server.port}/${name}`);
+      };
+      expect(await at("loop.js")).toMatch(/^a \(.*loop\.ts:3\)$/);
+      expect(await at("bare.js")).toBe(`a (bare.js:1:${script.indexOf(".toFixed") + 1})`);
+      // A script that names itself by something that isn't an address.
+      const named = { functionName: "a", location: { scriptId: "1", lineNumber: 0 } };
+      expect(await placeOf(named, "evalmachine")).toBe("a (evalmachine:1:1)");
+    } finally {
+      server.stop(true);
+    }
   });
 
   test("scrolling: rows moving by themselves and older pages asked too late fail anywhere, rows drawn late only with no anchoring", () => {
@@ -291,7 +337,7 @@ describe("geometry check", () => {
       expect(rules).toContain(part);
       expect(toolbar).toContain(part);
     }
-    expect(rules).toMatch(/detect\(\) \{\s*stackToolbars\(\);/);
+    expect(rules).toMatch(/detect\(.*\) \{\s*stackToolbars\(\);/);
     expect(rules).toMatch(/styles\(\) \{\s*stackToolbars\(\);/);
   });
 
