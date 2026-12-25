@@ -198,7 +198,7 @@ async function exercise(f: Fixture, tab: Tab, size: string, delay: ReturnType<ty
           observer.run<boolean>(`!document.querySelector(".thread-panel") &&
             document.querySelectorAll('${askCard}').length === ${moved ? 0 : 1} &&
             document.querySelectorAll('${workCard}').length === 1 &&
-            [...document.querySelectorAll('${controls}')].some(button => button.innerText.trim() === "Abrir thread") === ${moved}`),
+            [...document.querySelectorAll('${controls}')].some(button => button.innerText.trim() === "Abrir conversa") === ${moved}`),
         );
       };
       await checkOther(false);
@@ -289,7 +289,7 @@ async function exercise(f: Fixture, tab: Tab, size: string, delay: ReturnType<ty
       await wait("the thread panel did not close", async () => !(await count(".thread-panel")));
       assert.equal(await cardPlace(), anchor, "closing the panel changed where the job replies");
     }
-    await click(controls, "Abrir thread");
+    await click(controls, "Abrir conversa");
     await wait("moved question missing after reload", async () => (await count(threadCard)) === 1);
     step("DM · a second request in the selected thread does not answer the pending question");
     const followUp = "Qual é o horário da feira?";

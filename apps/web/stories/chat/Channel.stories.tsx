@@ -770,7 +770,7 @@ export const BackgroundWork: StoryObj = {
           await expect(Math.abs(card.getBoundingClientRect().right - stop.right - edge)).toBeLessThanOrEqual(1);
         }
         for (const part of card.querySelectorAll<HTMLElement>(
-          ".work-card__title, .work-card__state, .work-card__update",
+          ".work-card__title, .work-card__state, .work-card__update, .work-card__who, .work-card__text",
         )) {
           await expect(Math.abs(part.getBoundingClientRect().left - textLeft)).toBeLessThanOrEqual(1);
           await expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth + 1);
