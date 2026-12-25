@@ -401,31 +401,31 @@ function WorkCard({
 }) {
   return (
     <div className="work-slot work-card ac-msgcard ac-msgcard--bubble" data-tone={tone} role="status">
-      <div className="work-card__body">
-        <p className="work-card__title">{title}</p>
-        <p className="work-card__state">
-          <span>
-            <span className="work-card__label">{state}</span>
-            {facts && <span className="work-card__facts">{` · ${facts}`}</span>}
+      <div>
+        {(menu || stop) && (
+          <span className="work-card__tools">
+            {menu}
+            {stop && (
+              <StopTaskButton
+                compact
+                label={stop.label}
+                title={stop.title}
+                stopping={stop.stopping}
+                onClick={stop.onStop}
+              />
+            )}
           </span>
-          {ways.length > 0 && <span className="work-card__ways">{ways}</span>}
-        </p>
-        {detail}
+        )}
+        <p className="work-card__title">{title}</p>
       </div>
-      {(menu || stop) && (
-        <span className="work-card__tools">
-          {menu}
-          {stop && (
-            <StopTaskButton
-              compact
-              label={stop.label}
-              title={stop.title}
-              stopping={stop.stopping}
-              onClick={stop.onStop}
-            />
-          )}
+      <p className="work-card__state">
+        <span>
+          <span className="work-card__label">{state}</span>
+          {facts && <span className="work-card__facts">{` · ${facts}`}</span>}
         </span>
-      )}
+        {ways.length > 0 && <span className="work-card__ways">{ways}</span>}
+      </p>
+      {detail}
     </div>
   );
 }
