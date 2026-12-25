@@ -286,7 +286,7 @@ export function simpleCommands(line: string): Simple[] | null {
   if (cur.argv.length === 0) return out.length ? null : [];
   out.push(cur);
   // `FOO=1 cmd`: an env assignment in front; keep it simple and refuse.
-  if (out.some((s) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(s.argv[0] ?? ""))) return null;
+  if (out.some((s) => ASSIGNMENT.test(s.argv[0] ?? ""))) return null;
   return out;
 }
 
@@ -1721,10 +1721,31 @@ function ghWords(args: readonly string[]): string[] {
   }
   return out;
 }
-/** Wrappers that run the next word as the command (`nice -n 5 git push …`, `env -u X git push …`). */
-const WRAPPERS = new Set(["command", "builtin", "nice", "nohup", "time", "env", "caffeinate"]);
+/**
+ * An assignment in front of a command: `A=1`, `A+=x`, `a[0]=1`. The loose scan cuts a subscript where it runs
+ * something (`a[$(…)]=1`), so the end of one is an assignment too.
+ */
+const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*(\[.*?\])?|\])\+?=/;
+/**
+ * Wrappers that run the next word as the command (`nice -n 5 git push …`, `env -u X git push …`). `noglob` and
+ * `nocorrect` are zsh's, the shell of a Mac.
+ */
+const WRAPPERS = new Set([
+  "command",
+  "builtin",
+  "exec",
+  "noglob",
+  "nocorrect",
+  "nice",
+  "nohup",
+  "time",
+  "env",
+  "caffeinate",
+]);
 /** Wrapper options that take the next word. */
 const WRAPPER_VALUE = new Set(["-n", "-u", "-C", "-S", "-P", "-w", "-t"]);
+/** `exec`'s one: the name it runs the command under (`exec -a name cmd`, `exec -cla name cmd`). */
+const EXEC_NAME = /^-[cl]*a$/;
 
 /**
  * A program as the system finds it: the last part of its path (either separator), in lower case (Windows' and macOS's
@@ -1741,9 +1762,12 @@ function unwrapped(words: string[]): string[] {
   const argv = words.filter(Boolean);
   let i = 0;
   while (argv.length - i > 1 && WRAPPERS.has(baseName(argv[i] as string))) {
+    const exec = baseName(argv[i] as string) === "exec";
     i++;
-    while (argv.length - i > 1 && /^-|^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[i] as string)) {
-      i += WRAPPER_VALUE.has(argv[i] as string) && argv.length - i > 2 ? 2 : 1;
+    while (argv.length - i > 1) {
+      const a = argv[i] as string;
+      if (!a.startsWith("-") && !ASSIGNMENT.test(a)) break;
+      i += (exec ? EXEC_NAME.test(a) : WRAPPER_VALUE.has(a)) && argv.length - i > 2 ? 2 : 1;
     }
   }
   return argv.slice(i);
@@ -2982,8 +3006,7 @@ const FED_COMMANDS = /^(sh|bash|zsh|dash|ksh|fish|at|batch|crontab|cmd|powershel
 const CRON_SCHEDULE = /^\s*(@\w+\s+|(\S+\s+){5})|^\s+/gm;
 /** Cron's lines without their schedules: the commands they run. */
 const cronCommands = (text: string) => text.replace(CRON_SCHEDULE, (m, schedule) => (schedule ? "" : m));
-const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "exec", "time"]);
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "coproc", "time"]);
 const HEREDOC = /(?<!<)<<-?\s*(['"]?)([A-Za-z_][\w.-]*)\1/g;
 
 function looseArgv(words: string[]): string[] {
@@ -3243,6 +3266,12 @@ function looseScan(text: string, code: boolean, depth: number, out: Loose[]): vo
     reads = [];
     target = null;
   };
+  // For each parenthesis still open, and an open backtick: whether it is in the value of an assignment in front of a
+  // command. The word goes on after it closes (`PATH=$(npm bin):$PATH npm publish`), and what is left of it is still
+  // that assignment, never the command.
+  const opened: boolean[] = [];
+  let ticked: boolean | null = null;
+  const inAssignment = () => !code && ASSIGNMENT.test(cur) && looseArgv(words).length === 0;
   for (let i = 0; i < shell.length; i++) {
     const c = shell[i] as string;
     if (c === "'" || c === '"') {
@@ -3275,6 +3304,7 @@ function looseScan(text: string, code: boolean, depth: number, out: Loose[]): vo
       continue;
     }
     if ((c === "$" || c === "<" || c === ">") && shell[i + 1] === "(") {
+      opened.push(inAssignment());
       endCommand();
       i++;
       continue;
@@ -3306,7 +3336,15 @@ function looseScan(text: string, code: boolean, depth: number, out: Loose[]): vo
       continue;
     }
     if (";&|\n(){}`".includes(c)) {
+      const closes: boolean = c === ")" || (c === "`" && ticked !== null);
+      const valueGoesOn = c === ")" ? opened.pop() : ticked;
+      if (c === "(") opened.push(false);
+      else if (c === "`") ticked = closes ? null : inAssignment();
       endCommand(c);
+      if (closes && valueGoesOn) {
+        cur = "_=";
+        has = true;
+      }
       continue;
     }
     if (c === " " || c === "\t" || c === "\r" || (code && (c === "," || c === "[" || c === "]"))) {

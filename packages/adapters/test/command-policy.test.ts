@@ -463,6 +463,17 @@ describe("the deny list reads normalized arguments", () => {
       'sh -c "cd app && npm publish"',
       "bash <<'EOF'\nvercel deploy\nEOF",
       "eval git merge topic",
+      "noglob git merge topic",
+      "nocorrect noglob nice npm publish",
+      "exec -a name gh pr merge 1",
+      "exec -cl npm publish",
+      "coproc gh pr merge 1",
+      "PATH+=:bin gh pr merge 1",
+      "a[0]=1 npm publish",
+      'a["k v"]+=1 npm publish',
+      "a[$(id -u)]=1 npm publish",
+      "PATH=$(npm bin):$PATH npm publish",
+      "A=1 PATH=`npm bin`:$PATH npm publish",
       // An apostrophe in a comment opens no quote that would hide the next line.
       "# don't stop here\nx=$(git merge topic)",
     ]) {
@@ -476,6 +487,10 @@ describe("the deny list reads normalized arguments", () => {
       "for f in *.md; do grep -c 'gh pr merge' $f; done",
       "x=$(git merge-base a b)",
       "if git diff --quiet; then git log --merges; fi",
+      "noglob grep -rn gh pr merge docs",
+      "a[0]=1 echo gh pr merge 1",
+      "echo open=$(gh pr list | wc -l)left gh pr merge 1",
+      "PATH=$(npm bin):$PATH eslint npm publish",
     ]) {
       expect([command, denied(command)]).toEqual([command, false]);
     }
@@ -486,7 +501,19 @@ describe("the deny list reads normalized arguments", () => {
     for (const rule of SENSITIVE_ASK_RULES) {
       const command = rule.slice("Bash(".length, -1).replaceAll("*", " x ").replace(/\s+/g, " ").trim();
       expect([rule, ruleMatches(rule, "Bash", { command })]).toEqual([rule, true]);
-      for (const c of [command, `x=$(${command})`, `timeout 60 ${command}`, `if true; then ${command}; fi`]) {
+      for (const c of [
+        command,
+        `x=$(${command})`,
+        `timeout 60 ${command}`,
+        `if true; then ${command}; fi`,
+        `noglob ${command}`,
+        `nocorrect ${command}`,
+        `exec -a name ${command}`,
+        `coproc ${command}`,
+        `A+=x ${command}`,
+        `a[0]=1 ${command}`,
+        `PATH=$(npm bin):$PATH ${command}`,
+      ]) {
         const verdict = localVerdict("Bash", { command: c }, scope, "work");
         expect([c, verdict?.behavior === "deny" && verdict.message]).toEqual([
           c,
