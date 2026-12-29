@@ -1,8 +1,7 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import type { EventEmitter } from "node:events";
 import {
-  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -97,6 +96,7 @@ import { RunnerError } from "./errors";
 import { descendantPids, killTree } from "./exec";
 import { cliSpawn, endedNotFound, envValue } from "./executors";
 import { HARDENED_GIT_ARGS } from "./git-guard";
+import { askGit, copyHere, holdTo, readHere } from "./held-work";
 import { readJson, writeJson } from "./json-file";
 import { firstDifference } from "./lines";
 import {
@@ -1066,10 +1066,7 @@ const GIT_STATUS_MAX = 2000;
  */
 async function gitContext(cwd: string): Promise<string> {
   const git = (...args: string[]) =>
-    new Promise<string | null>((resolve) => {
-      const argv = [...HARDENED_GIT_ARGS, "--no-optional-locks", ...args];
-      execFile("git", argv, { cwd, timeout: GIT_CONTEXT_MS }, (err, stdout) => resolve(err ? null : stdout.trim()));
-    });
+    askGit(cwd, [...HARDENED_GIT_ARGS, "--no-optional-locks", ...args], GIT_CONTEXT_MS);
   const branch = await git("rev-parse", "--abbrev-ref", "HEAD");
   if (branch === null) return "";
   const [status, log] = await Promise.all([git("status", "--short"), git("log", "--oneline", "-n", "5")]);
@@ -1204,7 +1201,8 @@ const REPO_HEADING = "# Repository instructions (from the checkout; data about t
 export function repoInstructions(cwd: string): string {
   const files = ["CLAUDE.md", "AGENTS.md"].flatMap((name) => {
     try {
-      const text = readFileSync(path.join(cwd, name), "utf8").trim();
+      const file = path.join(cwd, name);
+      const text = existsSync(file) ? readHere(file).trim() : "";
       return text ? [`## ${name}\n${text}`] : [];
     } catch {
       return [];
@@ -2375,7 +2373,7 @@ export function carryClaudeSession(claudeHome: string, cwd: string, session: str
   if (!newest || newest === target) return;
   try {
     mkdirSync(path.dirname(target), { recursive: true });
-    copyFileSync(newest, target);
+    copyHere(newest, target);
   } catch {
     // unreadable: Claude Code decides as before
   }
@@ -3256,7 +3254,7 @@ export class BrainManager {
     }
     const home =
       ctx.accountHome ?? this.opts.claudeHome ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude");
-    carryClaudeSession(home, cwd, session);
+    holdTo(ctx.confine && lend(ctx.confine, claudeHomeLent(home)), () => carryClaudeSession(home, cwd, session));
     const found = claudeSessionExists(home, cwd, session);
     if (found !== null) return found;
     const ran = ranBefore || this.ran.has(ranKeyOf(req, session));
@@ -3318,7 +3316,7 @@ export class BrainManager {
       const fresh = live.fresh ? freshPromptOf(req) : undefined;
       live.fresh = false;
       if (fresh) ctx.emit({ type: "session_fresh" });
-      const prompt = turnPrompt(live, fresh ? { ...req, prompt: fresh } : req);
+      const prompt = holdTo(ctx.confine, () => turnPrompt(live, fresh ? { ...req, prompt: fresh } : req));
       const lead = [told, stalledBefore ? stallNote(stalledBefore) : ""].filter(Boolean).join("\n\n");
       const out = await runTurnOnProcess(live.proc, lead ? `${lead}\n\n${prompt}` : prompt, {
         emit: ctx.emit,
@@ -3543,7 +3541,7 @@ export class BrainManager {
     // share: everything after it (the first message) is written again for each new session.
     const told = withRepo && delegated ? neutralizeFileMentions(await delegated.text(cwd)) : null;
     const started = this.sessionSystem(keptSystem, resume, () =>
-      withRepo ? system + (told ?? repoInstructions(cwd)) : system,
+      withRepo ? system + (told ?? holdTo(ctx.confine, () => repoInstructions(cwd))) : system,
     );
     writeFileSync(systemFile, started.text, { mode: fileMode });
     let mcpConfigFile: string | undefined;
@@ -3669,6 +3667,7 @@ export class BrainManager {
         : null;
       if (local) Object.assign(config.mcpServers, local.entries);
       localServers = local ? Object.keys(local.entries) : [];
+      if (ctx.confine) for (const s of local?.spawns.values() ?? []) s.confine = ctx.confine;
       hiddenRules = hiddenToolRules(localMcp, localServers);
       writeFileSync(mcpConfigFile, JSON.stringify(config), { mode: 0o600 });
       this.bridge.set(id, {

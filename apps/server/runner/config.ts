@@ -43,8 +43,8 @@ export interface RunnerConfig {
   /** The owner's Push harder (`TASK_ROOM_PROTOCOL`): tasks may fill memory down to 0.5 GB free, whatever the processor. */
   pushHarder?: boolean;
   /**
-   * ADR 0030 level 2, macOS, off by default: the agents' commands and Claude Code run under Seatbelt, held to their
-   * folders (`confine.ts`). Only this file turns it on.
+   * ADR 0030 level 2, macOS and Linux, off by default: the agents' commands and Claude Code run under Seatbelt or
+   * bubblewrap, held to their folders (`confine.ts`). Only this file turns it on.
    */
   confineCommands?: boolean;
   /** A background task is stopped after this many seconds (default 4 h). */

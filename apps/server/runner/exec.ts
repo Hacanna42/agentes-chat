@@ -288,7 +288,7 @@ export function runCommand(opts: ExecOptions): Promise<ExecReply> {
 
     let child: ChildProcess;
     try {
-      const run = opts.confine ? confined(shell.file, shell.args, opts.confine) : shell;
+      const run = opts.confine ? confined(shell.file, shell.args, opts.confine, opts.cwd) : shell;
       const env = opts.confine ? { ...opts.env, ...heldEnv(opts.confine) } : opts.env;
       child = spawn(run.file, run.args, {
         cwd: opts.cwd,

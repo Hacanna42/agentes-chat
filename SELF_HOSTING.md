@@ -1638,9 +1638,15 @@ Commands run as the user that runs the runner, so give it a dedicated user or a 
 `agentes-runner tools disable commands` (or `claude`, `codex`, `cursor`, `opencode`, `grok`, `antigravity` or `devin`) turns a capability off on that
 computer, and `agentes-runner folders allow <path>` shares a folder besides the agents' own.
 
+A prototype, off by default: with `"confineCommands": true` in the runner's `config.json` (restart the runner after),
+the system itself holds each agent's commands and Claude Code to the agent's folder and the ones you allow, on macOS and
+Linux. Linux needs bubblewrap for it (`sudo apt install -y bubblewrap`). Where the computer can't hold a command, and for
+Codex and the other CLIs with a sandbox of their own, nothing runs and the agent is told why. ADR 0030 lists what this
+leaves open and what stops working in it.
+
 Ubuntu 24.04 and later block unprivileged user namespaces (`kernel.apparmor_restrict_unprivileged_userns = 1`),
-which the bubblewrap sandbox of Grok Build and of the Antigravity CLI's terminal needs. Allow them for `bwrap`
-alone, rather than turning AppArmor off:
+which the bubblewrap sandbox of `confineCommands`, of Grok Build and of the Antigravity CLI's terminal needs. Allow
+them for `bwrap` alone, rather than turning AppArmor off:
 
 ```sh
 sudo tee /etc/apparmor.d/bwrap >/dev/null <<'PROFILE'

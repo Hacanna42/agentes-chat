@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import type { EventEmitter } from "node:events";
 import type { Socket } from "node:net";
@@ -13,6 +13,8 @@ import {
   localToolNames,
 } from "@agenteschat/adapters/machine-protocol";
 import { parseSecretBox, redactSecrets } from "@agenteschat/adapters/secret-box";
+import type { Confinement } from "./confine";
+import { holdTo, startHere } from "./held-work";
 import { readSmallJson, writeJson } from "./json-file";
 import { type RunnerVault, VaultOpening } from "./vault";
 
@@ -109,6 +111,8 @@ export interface LocalSpawn {
   env: Record<string, string>;
   /** The opened values, hidden from what the server answers. */
   secrets: { name: string; value: string }[];
+  /** Held as the CLI that asks for it is: it starts in the agent's folder, where the agent can leave it code to load. */
+  confine?: Confinement;
 }
 
 /** The keys a turn brought, opened (`VaultOpening`): by server, each variable's value. */
@@ -288,12 +292,18 @@ export function hidden(secrets: { name: string; value: string }[]) {
  * between it and the relay. Each line it answers has the opened values hidden. Its stderr goes nowhere: a server
  * may print its config there.
  */
-export function serveLocal(socket: Socket, spawnDef: LocalSpawn, cwd: string, rest: string): ChildProcess {
-  const child = spawn(spawnDef.command, spawnDef.args, {
-    cwd,
-    env: { ...process.env, ...spawnDef.env },
-    stdio: ["pipe", "pipe", "ignore"],
-  });
+export function serveLocal(socket: Socket, spawnDef: LocalSpawn, cwd: string, rest: string): ChildProcess | null {
+  const env = { ...process.env, ...spawnDef.env };
+  let child: ChildProcess;
+  try {
+    child = holdTo(spawnDef.confine, () =>
+      startHere(spawnDef.command, spawnDef.args, { cwd, env, stdio: ["pipe", "pipe", "ignore"] }),
+    );
+  } catch (err) {
+    const error = `This MCP server didn't start: ${err instanceof Error ? err.message : String(err)}`;
+    socket.end(`${JSON.stringify({ ok: false, error })}\n`);
+    return null;
+  }
   const hide = hidden(spawnDef.secrets);
   let buf = "";
   let spoke = false;

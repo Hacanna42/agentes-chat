@@ -1,27 +1,31 @@
 import type { SpawnOptions } from "node:child_process";
 import { spawn, spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, mkdirSync, realpathSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { bubblewrapped, canHold, findBubblewrap, openDoor, shareSocket, signalHeld } from "./confine-linux";
 import { RunnerError } from "./errors";
-import { isInside, runTmpEnv } from "./paths";
+import { isExecutable } from "./executors";
+import { isInside, realFor, runTmpEnv } from "./paths";
 import type { Spawn } from "./scope-gate";
 
 /**
- * ADR 0030 level 2 on macOS, behind `confineCommands` in the runner's config: an agent's commands, and the CLI it
- * thinks with, run under Seatbelt (`sandbox-exec`). The kernel holds the process and everything it starts to the
- * agent's folders, whatever the command's text looks like, so what `command-policy.ts` can't read in a script, a
- * link or an encoded line still can't open a file outside them.
+ * ADR 0030 level 2 on macOS and Linux, behind `confineCommands` in the runner's config: an agent's commands, and the
+ * CLI it thinks with, run under Seatbelt (`sandbox-exec`) or bubblewrap (`confine-linux.ts`). The kernel holds the
+ * process and everything it starts to the agent's folders, whatever the command's text looks like, so what
+ * `command-policy.ts` can't read in a script, a link or an encoded line still can't open a file outside them.
  *
- * A profile is fixed when a process starts: a folder allowed later reaches the next process.
+ * It is fixed when a process starts: a folder allowed later reaches the next process.
  */
 export interface Confinement {
   /** Read and written: the agent's folder, the ones allowed for it, its run's temp folder. */
   folders: string[];
   /** Read only: tools installed in the home, the runner's own files a run needs. */
   reads?: string[];
-  /** Single files read and written (`~/.claude.json`), with the ones written beside them to replace them. */
+  /** Single files read and written (`~/.claude.json`), on macOS with the ones written beside them to replace them. */
   files?: string[];
+  /** Folders with a lock beside them (`<folder>.lock`): Claude Code makes one while it renews its sign-in. */
+  locked?: string[];
   /** Unix sockets it may reach: any other is closed, since what listens there runs outside the sandbox. */
   sockets?: string[];
   /** Closed even inside a folder allowed whole (the runner's home, when the person's home is one); `reads` still open. */
@@ -30,6 +34,12 @@ export interface Confinement {
   frozen?: string[];
   /** The agent's temp folder, one of `folders`: `TMPDIR` and the package managers' caches (`heldEnv`). */
   temp?: string;
+  /** Linux: the agent's own `/tmp`. The computer's has other programs' sockets. */
+  tmp?: string;
+  /** Linux: where the locks of the runner's own folders (`locked`) are, the same for every process held to one. */
+  locks?: string;
+  /** Linux: how the runner starts `hold.ts`, which closes the sockets no folder does. */
+  hold?: string[];
 }
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
@@ -66,16 +76,22 @@ const quoted = (p: string) => {
   return `"${p.replace(/[\\"]/g, "\\$&")}"`;
 };
 
-/** The path the kernel compares: links followed as far as the path exists. */
-export function realFor(p: string): string {
-  const abs = path.resolve(p);
-  try {
-    return realpathSync.native(abs);
-  } catch {
-    const parent = path.dirname(abs);
-    return parent === abs ? abs : path.join(realFor(parent), path.basename(abs));
-  }
+/**
+ * What `c` reads without being able to put a link there: a path inside a folder it writes is readable already, and
+ * following it would open whatever the process made it point to. The runner's own files (`closed`) it can't change.
+ */
+export function lentReads(c: Confinement): string[] {
+  const within = (dirs: readonly string[], p: string) =>
+    dirs.some((dir) => isInside(dir, path.resolve(p)) || isInside(realFor(dir), path.resolve(p)));
+  return (c.reads ?? []).filter((p) => within(c.closed ?? [], p) || !within(c.folders, p));
 }
+
+/** Each path and the folders above it. */
+const upwards = (paths: readonly string[]) => {
+  const all = new Set<string>();
+  for (let p of paths) for (; p !== path.dirname(p); p = path.dirname(p)) all.add(p);
+  return [...all];
+};
 
 const rule = (what: string, filters: string[]) => (filters.length ? `(${what}\n  ${filters.join("\n  ")})` : "");
 const subpaths = (paths: readonly string[]) =>
@@ -85,8 +101,11 @@ const subpaths = (paths: readonly string[]) =>
 export function confineProfile(c: Confinement): string {
   const closed = (c.closed ?? []).map(realFor);
   const folders = c.folders.map(realFor);
-  const files = [...new Set((c.files ?? []).map(realFor))].map(
-    (p) => `(regex #"^${p.replace(/[.*+?^${}()|[\]\\"]/g, "\\$&")}(\\.[A-Za-z0-9._-]+)?$")`,
+  // Where each is, and where it leads when it is a link: a link left writable could be put to another file.
+  const frozen = (c.frozen ?? []).flatMap((p) => [path.join(realFor(path.dirname(p)), path.basename(p)), realFor(p)]);
+  const locks = (c.locked ?? []).map((dir) => `${realFor(dir)}.lock`);
+  const files = [...new Set([...(c.files ?? []).map(realFor), ...locks])].map(
+    (p) => `(regex #"^${p.replace(/[.*+?^${}()|[\]\\"]/g, "\\$&")}(\\.[-A-Za-z0-9._]+)?$")`,
   );
   const sockets = [...SYSTEM_SOCKETS, ...(c.sockets ?? []).map(realFor)].map(
     (p) => `(remote unix-socket (path-literal ${quoted(p)}))`,
@@ -121,12 +140,16 @@ export function confineProfile(c: Confinement): string {
       ...subpaths(folders.filter((f) => closed.some((dir) => isInside(dir, f)))),
       ...files,
     ]),
-    rule("allow file-read*", subpaths(c.reads ?? [])),
-    rule("deny file-write*", subpaths(c.frozen ?? [])),
-    // Nor the folder that holds them renamed, which would take them somewhere writable.
+    rule("allow file-read*", subpaths(lentReads(c))),
+    rule(
+      "deny file-write*",
+      [...new Set(frozen)].map((p) => `(subpath ${quoted(p)})`),
+    ),
+    // None of these renamed, nor a folder above them: a link in their place would lend the next process another
+    // folder, and what is frozen or closed would be somewhere it isn't.
     rule(
       "deny file-write-unlink",
-      [...new Set((c.frozen ?? []).map((f) => realFor(path.dirname(f))))].map((p) => `(literal ${quoted(p)})`),
+      upwards([...folders, ...closed, ...frozen]).map((p) => `(literal ${quoted(p)})`),
     ),
   ]
     .filter(Boolean)
@@ -164,9 +187,9 @@ export interface ConfineHost {
   mcp?: { socketPath: string; command: string[] };
   /** The folder every agent on this computer shares (ADR 0115). */
   shared?: () => string | null | undefined;
-  /** Tests: the person's home, and whether Seatbelt works here. */
+  /** Tests: the person's home, and why this computer can't hold a process (`confineProblem`). */
   home?: string;
-  available?: () => boolean;
+  problem?: typeof confineProblem;
 }
 
 /** The files a program of the runner's reads: itself, or from a checkout its whole tree (its packages). */
@@ -190,16 +213,41 @@ function userTemp(): string {
   return ownTemp;
 }
 
+/** A temp folder of the agent's, whose name anyone could guess: only a real one of this user's is used. */
+function ownTempFolder(dir: string): string {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const st = lstatSync(dir);
+  if (!st.isDirectory() || st.uid !== process.getuid?.()) {
+    throw new RunnerError("not_allowed", `${dir} isn't a folder of this user's`);
+  }
+  return dir;
+}
+
+/**
+ * Linux lends what is there when a process starts, so what the runner writes while it runs (a checkout's sign-in, the
+ * socket of a runner started again) has its place made before.
+ */
+function madeBefore({ runnerHome, mcp }: ConfineHost, agentId: string) {
+  const git = path.join(runnerHome, "git");
+  for (const dir of [path.join(git, "github", agentId), path.join(runnerHome, "git-hooks")]) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+  }
+  closeSync(openSync(path.join(git, `${agentId}.token`), "a", 0o600));
+  if (mcp) shareSocket(mcp.socketPath);
+}
+
 /** What `agent`'s commands may touch: its folder, the ones allowed for it, the shared one and its temp folder. */
 export function agentConfinement(
   host: ConfineHost,
   agent: { id: string; folder: string; grants?: readonly string[] },
 ): Confinement {
   const home = host.home ?? os.homedir();
-  const temp = path.join(realFor(os.tmpdir()), `agentes-held-${agent.id.replace(/[^A-Za-z0-9-]/g, "_")}`);
-  mkdirSync(temp, { recursive: true, mode: 0o700 });
+  const temp = ownTempFolder(
+    path.join(realFor(os.tmpdir()), `agentes-held-${agent.id.replace(/[^A-Za-z0-9-]/g, "_")}`),
+  );
   const shared = host.shared?.();
   const git = path.join(host.runnerHome, "git");
+  if (process.platform === "linux") madeBefore(host, agent.id);
   return {
     folders: [agent.folder, ...(agent.grants ?? []), ...(shared ? [shared] : []), temp],
     closed: [host.runnerHome],
@@ -214,9 +262,18 @@ export function agentConfinement(
       path.join(git, "github", agent.id),
       path.join(host.runnerHome, "git-hooks"),
       path.join(host.runnerHome, "git-cache"),
+      // The coding CLIs the runner fetched (`cli-copies.ts`).
+      path.join(host.runnerHome, "clis"),
     ],
     ...(host.mcp ? { sockets: [host.mcp.socketPath] } : {}),
     temp,
+    ...(process.platform === "linux"
+      ? {
+          tmp: ownTempFolder(`${temp}.tmp`),
+          locks: path.join(host.runnerHome, "held-locks"),
+          ...(host.mcp ? { hold: [...host.mcp.command, "hold"] } : {}),
+        }
+      : {}),
   };
 }
 
@@ -238,12 +295,13 @@ export function claudeHomeLent(configDir: string | undefined, home = os.homedir(
   const dir = configDir || path.join(home, ".claude");
   return {
     folders: [dir],
+    locked: [dir],
     frozen: CLAUDE_RUNS.map((f) => path.join(dir, f)),
     ...(configDir ? {} : { files: [path.join(home, ".claude.json")] }),
   };
 }
 
-type Lent = Pick<Confinement, "folders" | "reads" | "files" | "frozen">;
+type Lent = Pick<Confinement, "folders" | "reads" | "files" | "frozen" | "locked">;
 
 /** `c` with more lent to one process. */
 export const lend = (c: Confinement, more: Lent): Confinement => ({
@@ -252,6 +310,7 @@ export const lend = (c: Confinement, more: Lent): Confinement => ({
   folders: [...c.folders, ...more.folders],
   reads: [...(c.reads ?? []), ...(more.reads ?? [])],
   files: [...(c.files ?? []), ...(more.files ?? [])],
+  locked: [...(c.locked ?? []), ...(more.locked ?? [])],
 });
 
 /** Temp files and package caches where a held process may write them: the person's own caches are closed to it. */
@@ -272,40 +331,55 @@ export function heldEnv(c: Confinement): Record<string, string> {
   };
 }
 
-let usable: boolean | undefined;
+let seatbelt: boolean | undefined;
 
-/** Whether this computer can hold a process: macOS with `sandbox-exec`, and not inside a sandbox already. */
-export function canConfine(platform: NodeJS.Platform = process.platform): boolean {
-  if (platform !== "darwin") return false;
-  if (usable === undefined) {
-    try {
-      accessSync(SANDBOX_EXEC, constants.X_OK);
-      usable = spawnSync(SANDBOX_EXEC, ["-p", "(version 1)(allow default)", "/usr/bin/true"]).status === 0;
-    } catch {
-      usable = false;
-    }
+/** Why this computer can't hold a process; null: it can. */
+export function confineProblem(
+  platform: NodeJS.Platform = process.platform,
+  hold?: readonly string[],
+  uid = process.getuid?.(),
+): string | null {
+  if (platform !== "darwin" && platform !== "linux") return "only macOS and Linux can do that so far";
+  // The system's files stay readable to a held process, and root's reads the ones only root may.
+  if (uid === 0) return "the runner runs as root there (start it as a normal user, or install it in system mode)";
+  if (platform === "linux") {
+    const box = findBubblewrap();
+    return typeof box === "string" ? box : hold && canHold(hold) ? null : openDoor();
   }
-  return usable;
+  // Not inside another sandbox: Seatbelt doesn't start in one.
+  seatbelt ??=
+    isExecutable(SANDBOX_EXEC) &&
+    spawnSync(SANDBOX_EXEC, ["-p", "(version 1)(allow default)", "/usr/bin/true"]).status === 0;
+  return seatbelt ? null : "its sandbox doesn't start here";
 }
 
-export const CONFINE_UNAVAILABLE =
-  "This computer keeps agents' commands to their folders, and it can't do that right now, so nothing was run.";
+export const cantConfine = (why: string) =>
+  new RunnerError("not_allowed", `This computer keeps agents' commands to their folders, but ${why}. Nothing was run.`);
 
-/** `file args` held to `c`. Never runs loose: where Seatbelt isn't there, it is refused. */
+/** `file args`, started in `cwd`, held to `c`. Never runs loose: where this computer can't hold it, it is refused. */
 export function confined(
   file: string,
   args: readonly string[],
   c: Confinement,
-  available: () => boolean = canConfine,
+  cwd: string,
+  problem = confineProblem,
 ): { file: string; args: string[] } {
-  if (!available()) throw new RunnerError("not_allowed", CONFINE_UNAVAILABLE);
-  return { file: SANDBOX_EXEC, args: ["-p", confineProfile(c), file, ...args] };
+  const why = problem(process.platform, c.hold);
+  if (why) throw cantConfine(why);
+  return process.platform === "linux"
+    ? bubblewrapped(file, args, { ...c, reads: lentReads(c) }, cwd)
+    : { file: SANDBOX_EXEC, args: ["-p", confineProfile(c), file, ...args] };
 }
 
 /** `start` (default `spawn`) with every process it starts held to `c`. */
 export const confinedSpawn =
-  (c: Confinement, start: Spawn = spawn, available: () => boolean = canConfine): Spawn =>
+  (c: Confinement, start: Spawn = spawn, problem = confineProblem): Spawn =>
   (file: string, args: readonly string[], options: SpawnOptions) => {
-    const held = confined(file, args, c, available);
-    return start(held.file, held.args, options);
+    const held = confined(file, args, c, String(options.cwd ?? process.cwd()), problem);
+    const child = start(held.file, held.args, options);
+    if (process.platform !== "linux") return child;
+    // The child is bubblewrap, and what is told to stop is the program in it.
+    const kill = child.kill.bind(child);
+    child.kill = (signal) => (child.pid !== undefined && signalHeld(child.pid, signal)) || kill(signal);
+    return child;
   };

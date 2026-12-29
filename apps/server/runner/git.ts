@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import type { EventEmitter } from "node:events";
 import { chmodSync, chownSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -16,6 +16,7 @@ import {
 import { RunnerError } from "./errors";
 import { killTree } from "./exec";
 import { CONFIG_LIST_ARGS, HARDENED_GIT_ARGS, unsafeConfigMessage, unsafeRepoConfig } from "./git-guard";
+import { holdTo, removeHere, startHere } from "./held-work";
 import { resolveInWorkspace } from "./paths";
 
 /**
@@ -185,9 +186,9 @@ function runGit(
 ) {
   return new Promise<GitRun>((resolve) => {
     const ms = Math.max(1000, opts.deadline - Date.now());
-    let child: ReturnType<typeof spawn>;
+    let child: ChildProcess;
     try {
-      child = spawn(ctx.gitCommand ?? "git", [...HARDENED_GIT_ARGS, ...args], {
+      child = startHere(ctx.gitCommand ?? "git", [...HARDENED_GIT_ARGS, ...args], {
         cwd: opts.cwd,
         env: {
           ...process.env,
@@ -500,7 +501,9 @@ function fillCache(ctx: GitContext, cacheRoot: string, connection: string, repo:
   const dir = path.join(cacheRoot, connection, `${repo}.git`);
   return locked(dir, async () => {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    return (await fetchMirror(ctx, dir, remote.url, authArgs(remote), false)) ? dir : null;
+    // The runner's own folder, which no agent writes: a held process only reads it.
+    const fetched = await holdTo(undefined, () => fetchMirror(ctx, dir, remote.url, authArgs(remote), false));
+    return fetched ? dir : null;
   });
 }
 
@@ -618,7 +621,7 @@ async function runClone(ctx: GitContext, job: CloneJob, input: CloneInput): Prom
     if (cloned.code !== 0 && remote.pushUrl && !cloned.stalled) {
       // GitHub refused (the token ran out while the clone waited or filled the cache) or isn't reachable: once more
       // through the proxy, which the next sync moves back to GitHub with a fresh token.
-      rmSync(input.abs, { recursive: true, force: true });
+      removeHere(input.abs);
       remote = input.proxyRemote;
       cloned = await clone(remote, null);
     }

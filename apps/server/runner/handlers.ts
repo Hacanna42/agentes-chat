@@ -29,7 +29,7 @@ import {
   TASK_LIMIT_BOUNDS,
 } from "@agenteschat/adapters/machine-protocol";
 import { redactSecrets } from "@agenteschat/adapters/secret-box";
-import { allowedForOthers, realFoldersFor } from "./access";
+import { allowedForOthers, realFoldersFor, unmovedFoldersFor } from "./access";
 import type { AccountBrains } from "./account-brains";
 import type { AccountFolders, AccountGrant, AccountManager, RefusalSeen } from "./accounts";
 import type { AppControl } from "./apps";
@@ -46,7 +46,7 @@ import { type BrowserManager, browserSetupText } from "./browser";
 import type { BrowserViews } from "./browser-views";
 import { allowedMerge, commandApproval, mergeOf, ownBranches } from "./command-gate";
 import { expandHome } from "./config";
-import { agentConfinement, CONFINE_UNAVAILABLE, type ConfineHost, type Confinement, canConfine } from "./confine";
+import { agentConfinement, type ConfineHost, type Confinement, cantConfine, confineProblem } from "./confine";
 import type { DesktopManager } from "./desktop";
 import { type DesktopSessions, freeMemoryNow, MIN_FREE_BYTES } from "./desktop-session";
 import type { EgressShare } from "./egress-share";
@@ -54,6 +54,7 @@ import { errnoCode, RunnerError, toMachineError } from "./errors";
 import { MAX_OUTPUT_BYTES, runCommand } from "./exec";
 import { type CacheFill, type CloneSlots, gitSync } from "./git";
 import { isGitInternalPath, touchesGitInternals } from "./git-guard";
+import { holdTo } from "./held-work";
 import { handleMaestri, type MaestriHome } from "./maestri";
 import { type McpTaskInfo, redactDeep } from "./mcp";
 import { missionWorktree } from "./mission-worktree";
@@ -583,16 +584,27 @@ const resolveToRead = (ctx: HandlerContext, input: string) =>
 const orcaMessage =
   /^'orchestration' '(?:worker-start|reply|send)'(?: '[\w.:-]+')+ '--(?:spec|body)-file' '-' --environment local --json$/;
 
-/** The ops that start an agent's commands or its CLI. The files, browser and git ones run no command of its own. */
-const isHeldOp = (req: MachineRequest) =>
-  req.op === "exec" || req.op === "task.start" || req.op === "brain.turn" || req.op === "brain.warm";
+/**
+ * The ops that start an agent's commands or its CLI, or the runner's own git in its folder, which can run a program
+ * the repository names (`held-work.ts`). The files and browser ones start nothing of the agent's.
+ */
+const HELD_OPS: ReadonlySet<string> = new Set([
+  "exec",
+  "task.start",
+  "brain.turn",
+  "brain.warm",
+  "git.sync",
+  "mission.worktree",
+]);
 
 /**
- * With `confineCommands` nothing of an agent's starts loose: refused where Seatbelt doesn't work, and for the CLIs
- * with a sandbox of their own (Codex and the others), which can't start one inside ours.
+ * With `confineCommands` nothing of an agent's starts loose: refused where the computer can't hold it, and for the
+ * CLIs with a sandbox of their own (Codex and the others), which can't start one inside ours.
  */
-function confinementFor(ctx: HandlerContext, host: ConfineHost, req: MachineRequest): Confinement {
-  if (!(host.available ?? canConfine)()) throw new RunnerError("not_allowed", CONFINE_UNAVAILABLE);
+async function confinementFor(ctx: HandlerContext, host: ConfineHost, req: MachineRequest): Promise<Confinement> {
+  const { command } = host.mcp ?? {};
+  const why = (host.problem ?? confineProblem)(process.platform, command && [...command, "hold"]);
+  if (why) throw cantConfine(why);
   if (!req.agent) throw new RunnerError("bad_request", "A command belongs to an agent");
   const cli = req.op === "brain.turn" ? req.kind : req.op === "task.start" ? req.executor : undefined;
   if (cli && cli !== "claude_code" && cli !== "claude" && cli !== "shell") {
@@ -603,7 +615,8 @@ function confinementFor(ctx: HandlerContext, host: ConfineHost, req: MachineRequ
   }
   return agentConfinement(host, {
     id: String(req.agent.id),
-    folder: ctx.workspaceReal,
+    // Its own folder, not the workspace: the other agents' are beside it.
+    folder: await agentWorkspace(ctx.workspaceReal, req.agent),
     ...(ctx.grants ? { grants: ctx.grants } : {}),
   });
 }
@@ -1075,8 +1088,18 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
     return { box: await sealMadePassword(req, req.agent?.id) } satisfies MachineReplies["vault.password"];
   }
   // Protocol 10: the folders this agent may use besides its own.
-  if (ctx.access && req.agent) ctx = { ...ctx, grants: await realFoldersFor(ctx.access(), String(req.agent.id)) };
-  if (ctx.confine && isHeldOp(req)) ctx = { ...ctx, confinement: confinementFor(ctx, ctx.confine, req) };
+  if (ctx.access && req.agent) {
+    const allowed = ctx.confine ? unmovedFoldersFor : realFoldersFor;
+    ctx = { ...ctx, grants: await allowed(ctx.access(), String(req.agent.id)) };
+  }
+  if (ctx.confine && HELD_OPS.has(req.op)) {
+    ctx = { ...ctx, confinement: await confinementFor(ctx, ctx.confine, req) };
+  }
+  return holdTo(ctx.confinement, () => routeHeld(ctx, req, scope));
+}
+
+/** The rest of `routeRequest`: the runner's own git here is held as the agent's commands are (`held-work.ts`). */
+async function routeHeld(ctx: HandlerContext, req: MachineRequest, scope: RequestScope): Promise<unknown> {
   if (req.op === "task.start" || req.op === "task.status" || req.op === "task.cancel" || req.op === "task.output") {
     return handleTask(ctx, req);
   }

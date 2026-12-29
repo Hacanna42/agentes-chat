@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import type { EventEmitter } from "node:events";
 import {
   appendFileSync,
@@ -65,6 +65,7 @@ import { MIN_FREE_BYTES } from "./desktop-session";
 import { RunnerError } from "./errors";
 import { shellCommand, windowsTaskkill } from "./exec";
 import { envValue, findOnWindowsPath, NO_CWD_LOOKUP, pickedCodex, winQuote } from "./executors";
+import { holdTo, isHeld, runHere } from "./held-work";
 import { readJson, writeJson } from "./json-file";
 import {
   CODEX_MCP_ENV,
@@ -322,6 +323,8 @@ export interface TaskManagerOptions {
   agentFolder: (agent: AgentScope) => Promise<string>;
   /** The agent's secrets: env for the command, redaction for what leaves the machine. */
   secrets?: (agent: AgentScope) => Promise<TaskSecrets | null>;
+  /** With `confineCommands`: what the commit at a task's end is held to, and its repository's hooks with it. */
+  confine?: (agentId: string, folder: string) => Promise<Confinement | undefined>;
   /** Protocol 31: the accounts' folders, as for turns; without it a task on an account is refused. */
   accounts?: AccountFolders;
   /**
@@ -1471,7 +1474,7 @@ export class TaskManager {
         : allowed?.confine;
     if (!hosted) {
       const shell = shellCommand(command);
-      const run = confine ? confined(shell.file, shell.args, confine) : shell;
+      const run = confine ? confined(shell.file, shell.args, confine, cwd) : shell;
       writeJson(path.join(dir, "spec.json"), {
         file: run.file,
         args: run.args,
@@ -1873,7 +1876,7 @@ export class TaskManager {
     if ((t.account || t.held) && !launch) return this.settle(t, w, exit);
     try {
       const shell = shellCommand(command);
-      const run = launch?.confine ? confined(shell.file, shell.args, launch.confine) : shell;
+      const run = launch?.confine ? confined(shell.file, shell.args, launch.confine, t.cwd) : shell;
       writeJson(path.join(dir, "spec.json"), {
         file: run.file,
         args: run.args,
@@ -1921,12 +1924,14 @@ export class TaskManager {
       const secrets = await this.opts.secrets?.(scopeOf(t)).catch(() => null);
       let commit: { startSha: string; endSha: string; error?: string };
       try {
-        commit = await commitChanges(t.cwd, message, {
-          env: secrets?.env ?? {},
-          handle: t.agentHandle,
-          startSha: t.startSha as string,
-          host: this.opts.commitHost?.(),
-        });
+        commit = await holdTo(await this.opts.confine?.(t.agentId, t.folder ?? t.cwd), () =>
+          commitChanges(t.cwd, message, {
+            env: secrets?.env ?? {},
+            handle: t.agentHandle,
+            startSha: t.startSha as string,
+            host: this.opts.commitHost?.(),
+          }),
+        );
       } catch (err) {
         commit = { startSha: t.startSha as string, endSha: t.startSha as string, error: String(err) };
       }
@@ -2056,11 +2061,7 @@ const SHA = /^[0-9a-f]{7,64}$/;
 
 /** `git rev-parse HEAD` in `cwd`; undefined outside git or before the first commit. */
 export function headSha(cwd: string): string | undefined {
-  const r = spawnSync("git", ["rev-parse", "--verify", "-q", "HEAD^{commit}"], {
-    cwd,
-    encoding: "utf8",
-    windowsHide: true,
-  });
+  const r = runHere("git", ["rev-parse", "--verify", "-q", "HEAD^{commit}"], cwd);
   const sha = !r.error && r.status === 0 ? r.stdout.trim() : "";
   return SHA.test(sha) ? sha : undefined;
 }
@@ -2070,11 +2071,7 @@ export function commitsBehind(cwd: string, check: { branch?: unknown; sha?: unkn
   const branch = typeof check.branch === "string" ? check.branch.trim() : "";
   const sha = typeof check.sha === "string" ? check.sha.trim() : "";
   if (!branch || branch.startsWith("-") || branch.length > 200 || !SHA.test(sha)) return undefined;
-  const r = spawnSync("git", ["rev-list", "--count", `${sha}..${branch}`, "--"], {
-    cwd,
-    encoding: "utf8",
-    windowsHide: true,
-  });
+  const r = runHere("git", ["rev-list", "--count", `${sha}..${branch}`, "--"], cwd);
   const n = !r.error && r.status === 0 ? Number(r.stdout.trim()) : Number.NaN;
   return Number.isInteger(n) && n >= 0 ? n : undefined;
 }
@@ -2114,7 +2111,12 @@ export async function commitChanges(
     email.code === 0 && email.stdout.trim()
       ? []
       : ["-c", `user.name=${handle} (agentes)`, "-c", `user.email=${handle}@agents.${opts.host ?? "invalid"}`];
-  const commit = await git(cwd, [...author, "commit", "-q", "-m", message], { env, timeoutMs: COMMIT_TIMEOUT_MS });
+  // The person's signing key is closed to held work: a commit told to use it would fail.
+  const unsigned = isHeld() ? ["-c", "commit.gpgsign=false"] : [];
+  const commit = await git(cwd, [...author, ...unsigned, "commit", "-q", "-m", message], {
+    env,
+    timeoutMs: COMMIT_TIMEOUT_MS,
+  });
   return {
     startSha: opts.startSha,
     endSha: await end(),
@@ -2124,7 +2126,7 @@ export async function commitChanges(
 
 /** Whether `cwd` is inside a git work tree (false when git isn't installed). */
 export function isGitRepo(cwd: string): boolean {
-  const r = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd, encoding: "utf8", windowsHide: true });
+  const r = runHere("git", ["rev-parse", "--is-inside-work-tree"], cwd);
   return !r.error && r.status === 0 && r.stdout.trim() === "true";
 }
 
@@ -2151,7 +2153,7 @@ export function itemFolder(repo: string, branch: string, taskId: string): string
 function checkBranch(cwd: string, branch: string) {
   if (branch.length > 200 || branch.startsWith("-"))
     throw new RunnerError("bad_request", `Invalid branch name ${branch}`);
-  const r = spawnSync("git", ["check-ref-format", "--branch", branch], { cwd, encoding: "utf8", windowsHide: true });
+  const r = runHere("git", ["check-ref-format", "--branch", branch], cwd);
   if (r.status !== 0) throw new RunnerError("bad_request", `Invalid branch name ${branch}`);
 }
 
@@ -2161,7 +2163,7 @@ function checkBranch(cwd: string, branch: string) {
  * untracked. Returns the new worktree's path.
  */
 export function createWorktree(cwd: string, folder: string, taskId: string, branch: string): string {
-  const inside = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd, encoding: "utf8", windowsHide: true });
+  const inside = runHere("git", ["rev-parse", "--is-inside-work-tree"], cwd);
   if (inside.error) throw new RunnerError("bad_request", "git is not installed on this computer");
   if (inside.status !== 0 || inside.stdout.trim() !== "true") {
     throw new RunnerError(
@@ -2172,7 +2174,7 @@ export function createWorktree(cwd: string, folder: string, taskId: string, bran
   checkBranch(cwd, branch);
   const target = path.join(folder, ".worktrees", taskId);
   mkdirSync(path.dirname(target), { recursive: true });
-  const add = spawnSync("git", ["worktree", "add", "-b", branch, target], { cwd, encoding: "utf8", windowsHide: true });
+  const add = runHere("git", ["worktree", "add", "-b", branch, target], cwd);
   if (add.status !== 0) {
     throw new RunnerError("bad_request", `git worktree add failed: ${(add.stderr || add.stdout).trim().slice(0, 500)}`);
   }
