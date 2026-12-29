@@ -181,11 +181,15 @@ pub fn screen_access() -> bool {
 /// macOS's own prompt was raised in this run of the app: it comes once, so asking again opens System Settings instead.
 static SCREEN_ASKED: AtomicBool = AtomicBool::new(false);
 
-/// What the app does when the person asks for Screen Recording: nothing once on; the first time in this run, macOS's
-/// own prompt, after forgetting the app's old entry (`tccutil reset`): a grant names the build it was given to, so after
-/// an update an ad-hoc signed app's switch shows on while macOS refuses this build and prompts on every capture, and
-/// turning it off and on again doesn't help. Afterwards, the pane in System Settings. Whether it is on now.
-struct ScreenAsk<'a> {
+/// The same for Accessibility.
+static ACCESSIBILITY_ASKED: AtomicBool = AtomicBool::new(false);
+
+/// What the app does when the person asks for Screen Recording or Accessibility: nothing once on; the first time in
+/// this run, macOS's own prompt, after forgetting the app's old entry (`tccutil reset`): a grant names the build it was
+/// given to, so after an update an ad-hoc signed app's switch shows on while macOS refuses this build and prompts on
+/// every use, and turning it off and on again doesn't help. Afterwards, the pane in System Settings. Whether it is on
+/// now.
+struct PrivacyAsk<'a> {
     asked: &'a AtomicBool,
     allowed: &'a dyn Fn() -> bool,
     reset: &'a dyn Fn(),
@@ -193,7 +197,7 @@ struct ScreenAsk<'a> {
     pane: &'a dyn Fn(),
 }
 
-fn screen_ask(ask: ScreenAsk) -> bool {
+fn privacy_ask(ask: PrivacyAsk) -> bool {
     if (ask.allowed)() {
         return true;
     }
@@ -206,28 +210,30 @@ fn screen_ask(ask: ScreenAsk) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn tcc_reset(identifier: &str) {
-    let _ = std::process::Command::new("/usr/bin/tccutil").args(["reset", "ScreenCapture", identifier]).status();
+fn tcc_reset(service: &str, identifier: &str) {
+    let _ = std::process::Command::new("/usr/bin/tccutil").args(["reset", service, identifier]).status();
 }
 
 #[cfg(not(target_os = "macos"))]
-fn tcc_reset(_identifier: &str) {}
+fn tcc_reset(_service: &str, _identifier: &str) {}
+
+fn open_pane(app: &AppHandle, pane: &str) {
+    if let Some(url) = pane_url(pane) {
+        let _ = app.opener().open_url(url, None::<&str>);
+    }
+}
 
 /// Off the main thread: `tccutil` is a process.
 #[tauri::command]
 pub async fn screen_request(app: AppHandle) -> Result<bool, String> {
     let identifier = app.config().identifier.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        screen_ask(ScreenAsk {
+        privacy_ask(PrivacyAsk {
             asked: &SCREEN_ASKED,
             allowed: &|| screen_allowed(false),
-            reset: &|| tcc_reset(&identifier),
+            reset: &|| tcc_reset("ScreenCapture", &identifier),
             prompt: &|| screen_allowed(true),
-            pane: &|| {
-                if let Some(url) = pane_url("screen") {
-                    let _ = app.opener().open_url(url, None::<&str>);
-                }
-            },
+            pane: &|| open_pane(&app, "screen"),
         })
     })
     .await
@@ -237,25 +243,60 @@ pub async fn screen_request(app: AppHandle) -> Result<bool, String> {
 #[cfg(target_os = "macos")]
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
+    static kAXTrustedCheckOptionPrompt: *const objc2::runtime::AnyObject;
     fn AXIsProcessTrusted() -> bool;
+    fn AXIsProcessTrustedWithOptions(options: *const objc2::runtime::AnyObject) -> bool;
 }
 
+/// `ask`: macOS's own prompt, which lists the app under Accessibility and leads to that pane; either way, whether the
+/// app is allowed now.
 #[cfg(target_os = "macos")]
-fn accessibility_allowed() -> bool {
-    // SAFETY: an ApplicationServices call without arguments, on every macOS the app runs on.
-    unsafe { AXIsProcessTrusted() }
+fn accessibility_allowed(ask: bool) -> bool {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    if !ask {
+        // SAFETY: an ApplicationServices call without arguments, on every macOS the app runs on.
+        return unsafe { AXIsProcessTrusted() };
+    }
+    objc2::rc::autoreleasepool(|_| {
+        // SAFETY: the options are an NSDictionary (a CFDictionary) of the constant ApplicationServices exports and an
+        // NSNumber (a CFBoolean), both alive until the pool ends, after the call.
+        unsafe {
+            let yes: *mut AnyObject = msg_send![class!(NSNumber), numberWithBool: true];
+            let options: *mut AnyObject =
+                msg_send![class!(NSDictionary), dictionaryWithObject: yes, forKey: kAXTrustedCheckOptionPrompt];
+            AXIsProcessTrustedWithOptions(options)
+        }
+    })
 }
 
 #[cfg(not(target_os = "macos"))]
-fn accessibility_allowed() -> bool {
+fn accessibility_allowed(_ask: bool) -> bool {
     true
 }
 
 /// Accessibility (the person's apps, ADR 0258): whether macOS lets the app, and the runners it starts, use other apps'
-/// controls. Asks nothing: the app sends the person to its pane in System Settings.
+/// controls. Asks nothing.
 #[tauri::command]
 pub fn accessibility_access() -> bool {
-    accessibility_allowed()
+    accessibility_allowed(false)
+}
+
+/// Asks for it as `screen_request` asks for Screen Recording. It applies at once, without opening the app again.
+#[tauri::command]
+pub async fn accessibility_request(app: AppHandle) -> Result<bool, String> {
+    let identifier = app.config().identifier.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        privacy_ask(PrivacyAsk {
+            asked: &ACCESSIBILITY_ASKED,
+            allowed: &|| accessibility_allowed(false),
+            reset: &|| tcc_reset("Accessibility", &identifier),
+            prompt: &|| accessibility_allowed(true),
+            pane: &|| open_pane(&app, "accessibility"),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Whether the first of `files` that is there opens.
@@ -453,13 +494,13 @@ mod tests {
     }
 
     #[test]
-    fn screen_recording_asks_macos_once_a_run_after_forgetting_the_old_entry_then_opens_settings() {
+    fn a_permission_asks_macos_once_a_run_after_forgetting_the_old_entry_then_opens_settings() {
         use std::cell::RefCell;
         let calls = RefCell::new(Vec::new());
         let asked = AtomicBool::new(false);
         let on = std::cell::Cell::new(false);
         let ask = || {
-            screen_ask(ScreenAsk {
+            privacy_ask(PrivacyAsk {
                 asked: &asked,
                 allowed: &|| on.get(),
                 reset: &|| calls.borrow_mut().push("reset"),
