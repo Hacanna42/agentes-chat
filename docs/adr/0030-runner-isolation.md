@@ -133,3 +133,33 @@ Reapplying the same network settings or restarting the daemon does not extend it
 
 An optional `networkRevision` (default 0) identifies the isolation implementation. Increase it when the
 network helper changes behavior at the same path; existing UID contexts then follow the same bounded drain.
+
+## Addendum: level 2 on macOS, a prototype (2026-12-30)
+
+`"confineCommands": true` in the runner's `config.json` turns it on for a whole computer; off, nothing changes. No
+screen sets it yet. `apps/server/runner/confine.ts` writes a Seatbelt profile for each start and `sandbox-exec` applies
+it to an agent's commands, its background tasks and Claude Code itself, so everything those start inherits it and the
+command's text no longer matters. Level 2 above limits writes; this closes reads too. `/Users`, `/Volumes` and the
+per-user temp and cache folders are shut except for:
+
+- read and write: the agent's folder, the folders allowed for it, the shared folder, a temp folder of its own (`TMPDIR`
+  and the package managers' caches point there), `/tmp`, and Claude Code's home (its sign-in and sessions);
+- read only: tools installed in the home, the git config, the runner's program. In Claude Code's home, what a later
+  Claude Code would run (`settings.json`, `hooks`, `plugins`…) is read only as well.
+
+Starting something outside the sandbox is closed too: opening apps, launchd jobs, Apple Events, the simulators' service,
+unix sockets other than the runner's own (Docker's among them), other processes' signals and environment.
+
+- **Never loose.** Where Seatbelt can't start, a request is refused. So are Codex and the other CLIs with a sandbox of
+  their own: macOS doesn't let one start inside another. Codex does run held when told not to start its own, which is
+  a later step.
+- **By computer, not by person.** The runner isn't told who asked, so the owner's own requests are held as well.
+- **A folder allowed later** reaches the next process, since a profile is fixed when a process starts.
+
+What it doesn't close: services listening on `127.0.0.1` (a database, Docker over TCP), the network (what is in an
+allowed folder can be sent out), `/tmp`, names and sizes of paths already known, Claude Code's own home (with several
+agents on one account, their sessions there), and the tools the runner runs itself (desktop, browser, phone, the owner's
+MCP servers), which keep their own rules (ADR 0031, 0032).
+
+What stops working in it: `sudo`, `ps`, `crontab`, `at`, `hdiutil create`, `simctl`, `swift build`, `mktemp` with no
+path, and sign-ins kept elsewhere in the home. Xcode builds and a real Docker weren't tried.

@@ -59,6 +59,7 @@ import { codexThreadKey, unwrapShell } from "./brain-codex";
 import { coAuthorLines } from "./co-authors";
 import { commandApproval, ownBranches } from "./command-gate";
 import { gb } from "./computer-now";
+import { type Confinement, claudeHomeLent, confined, heldEnv, lend } from "./confine";
 import { consoleText } from "./console-text";
 import { MIN_FREE_BYTES } from "./desktop-session";
 import { RunnerError } from "./errors";
@@ -207,6 +208,8 @@ interface Entry {
   cwdRel: string;
   /** The agent's folder (absolute). */
   folder?: string;
+  /** Runs held to its folders (`confineCommands`). */
+  held?: true;
   /** Claude Code: started with `--resume` (else `--session-id`); flipped once when that was wrong. */
   resumed?: boolean;
   /** The start was retried once with the other session flag. */
@@ -906,7 +909,7 @@ export class TaskManager {
   /** A Codex task's ChatGPT sign-in root keeps: stop sending its refreshed copies back when the task ends. */
   private readonly releases = new Map<string, () => void>();
   /** How each task this runner started was launched, for its retry (`retryOtherFlag`); in memory only, until it ends. */
-  private readonly launches = new Map<string, { env: NodeJS.ProcessEnv; token?: string }>();
+  private readonly launches = new Map<string, { env: NodeJS.ProcessEnv; token?: string; confine?: Confinement }>();
   /** Tasks whose CLI root runs for this very process: one it doesn't know began before a restart and has ended. */
   private readonly hostedRuns = new Set<string>();
   /** When tasks were admitted, over the last `TASK_SETTLE_MS`. */
@@ -1166,12 +1169,13 @@ export class TaskManager {
    * Starts a task. `allowed.grants` (protocol 10): the folders allowed for the
    * agent besides its own (real paths): `cwd` may be absolute inside one,
    * and Claude Code / Codex get them all (`--add-dir`, writable roots).
+   * `allowed.confine`: the task runs held to them (`confineCommands`).
    * `grant` (system mode, protocol 29): what root handed over for `req.account`.
    */
   async start(
     agent: AgentScope,
     req: TaskStart,
-    allowed?: { grants?: string[] },
+    allowed?: { grants?: string[]; confine?: Confinement },
     grant?: AccountGrant,
   ): Promise<MachineReplies["task.start"]> {
     if (this.closed) throw new RunnerError("internal", "The runner is stopping");
@@ -1458,11 +1462,19 @@ export class TaskManager {
     );
     const secrets = (await this.opts.secrets?.(agent)) ?? null;
     let pid: number | undefined = process.pid;
+    const confine =
+      allowed?.confine && executor === "claude"
+        ? lend(lend(allowed.confine, claudeHomeLent(signIn?.home ?? process.env.CLAUDE_CONFIG_DIR)), {
+            folders: [],
+            reads: [dir],
+          })
+        : allowed?.confine;
     if (!hosted) {
       const shell = shellCommand(command);
+      const run = confine ? confined(shell.file, shell.args, confine) : shell;
       writeJson(path.join(dir, "spec.json"), {
-        file: shell.file,
-        args: shell.args,
+        file: run.file,
+        args: run.args,
         verbatim: shell.verbatim,
         cwd,
         maxSeconds,
@@ -1475,6 +1487,7 @@ export class TaskManager {
       const base: NodeJS.ProcessEnv = {
         ...own,
         ...(secrets?.env ?? {}),
+        ...(confine ? heldEnv(confine) : {}),
         ...(executor === "claude" ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ...NO_MCP_RESULT_FILES_ENV } : {}),
       };
       // As a turn's (ADR 0041 §5): the account's folder is the CLI's home and nothing else signs it in; a plan's key
@@ -1486,7 +1499,7 @@ export class TaskManager {
       // first (two processes on one sign-in race on its refresh token), right before the task starts.
       if (executor !== "shell") await yieldRoute(executor === "codex" ? "codex" : "claude_code", signIn?.home);
       let child: ChildProcess;
-      let launch: { env: NodeJS.ProcessEnv; token?: string };
+      let launch: { env: NodeJS.ProcessEnv; token?: string; confine?: Confinement };
       try {
         // Codex hands our MCP process these by name (`env_vars`): the token never goes on a command line.
         const mcpEnv: Record<string, string> =
@@ -1501,7 +1514,11 @@ export class TaskManager {
                 { MCP_TOOL_TIMEOUT: String(PERMISSION_WAIT_MS + 5 * 60_000) }
               : {};
         // The agent's secrets (ADR 0027) through the environment only, never on disk here.
-        launch = { env: { ...env, ...mcpEnv }, ...(signIn?.token ? { token: signIn.token } : {}) };
+        launch = {
+          env: { ...env, ...mcpEnv },
+          ...(signIn?.token ? { token: signIn.token } : {}),
+          ...(confine ? { confine } : {}),
+        };
         child = this.spawnWrapper(dir, launch.env, executor, launch.token);
       } catch (err) {
         throw new RunnerError(
@@ -1538,6 +1555,7 @@ export class TaskManager {
       ...(signIn ? { account: signIn.account } : {}),
       ...(hosted ? { account: String(req.account), hosted: true as const } : {}),
       ...(plan && signIn?.planKey ? { planKey: true } : {}),
+      ...(confine ? { held: true as const } : {}),
       status: "running",
       pid,
       startedAt: new Date(this.now()).toISOString(),
@@ -1850,14 +1868,15 @@ export class TaskManager {
     if (command === t.command) return this.settle(t, w, exit);
     const dir = this.dirOf(t.taskId);
     // The same sign-in as its start. A runner restarted since has lost an account's sign-in (it is never stored): no
-    // retry, rather than one on the computer's own sign-in.
+    // retry, rather than one on the computer's own sign-in. Nor what a held task was held to.
     const launch = this.launches.get(t.taskId);
-    if (t.account && !launch) return this.settle(t, w, exit);
+    if ((t.account || t.held) && !launch) return this.settle(t, w, exit);
     try {
       const shell = shellCommand(command);
+      const run = launch?.confine ? confined(shell.file, shell.args, launch.confine) : shell;
       writeJson(path.join(dir, "spec.json"), {
-        file: shell.file,
-        args: shell.args,
+        file: run.file,
+        args: run.args,
         verbatim: shell.verbatim,
         cwd: t.cwd,
         maxSeconds: t.maxSeconds,

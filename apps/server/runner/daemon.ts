@@ -2026,6 +2026,9 @@ export class RunnerDaemon implements RequestObserver {
         ? async (spare) => accountBrains?.warm(spare) || supervisor.warmBrain(spare)
         : async (spare) => brains.warm(spare),
       codex: { runnerHome: home, mcp: mcpCommand, runs: codexRuns, app: codexApp },
+      ...(config.confineCommands === true
+        ? { confine: { runnerHome: home, mcp: mcpCommand, shared: () => this.shared } }
+        : {}),
       paused: () => this.stopping || this.pauseState().paused,
       setPause: (paused, until, by) => (paused ? this.pause(until, by) : this.resume()),
       setTaskLimit: ({ maxTasks, pushHarder }) => {

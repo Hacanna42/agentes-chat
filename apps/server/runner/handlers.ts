@@ -46,6 +46,7 @@ import { type BrowserManager, browserSetupText } from "./browser";
 import type { BrowserViews } from "./browser-views";
 import { allowedMerge, commandApproval, mergeOf, ownBranches } from "./command-gate";
 import { expandHome } from "./config";
+import { agentConfinement, CONFINE_UNAVAILABLE, type ConfineHost, type Confinement, canConfine } from "./confine";
 import type { DesktopManager } from "./desktop";
 import { type DesktopSessions, freeMemoryNow, MIN_FREE_BYTES } from "./desktop-session";
 import type { EgressShare } from "./egress-share";
@@ -426,6 +427,10 @@ export interface HandlerContext {
   setPause?: (paused: boolean, until: string | null, by: string) => RunnerPause;
   /** `TASK_LIMIT_PROTOCOL`: the background tasks it runs at once, stored in its config; answers the limit kept. */
   setTaskLimit?: (patch: { maxTasks?: number; pushHarder?: boolean }) => MachineReplies["limits.set"];
+  /** `confineCommands` (ADR 0030 level 2): the agents' commands and Claude Code run held to their folders. */
+  confine?: ConfineHost;
+  /** Set by `handleRequest` from it: what this request's agent may touch. */
+  confinement?: Confinement;
   /** System mode: this process is root and answers only the `machine` ops of `OP_ROUTES` itself. */
   systemMode?: () => boolean;
   /** System mode: runs an `agent` op in its agent's worker; without it those ops are refused. */
@@ -578,6 +583,31 @@ const resolveToRead = (ctx: HandlerContext, input: string) =>
 const orcaMessage =
   /^'orchestration' '(?:worker-start|reply|send)'(?: '[\w.:-]+')+ '--(?:spec|body)-file' '-' --environment local --json$/;
 
+/** The ops that start an agent's commands or its CLI. The files, browser and git ones run no command of its own. */
+const isHeldOp = (req: MachineRequest) =>
+  req.op === "exec" || req.op === "task.start" || req.op === "brain.turn" || req.op === "brain.warm";
+
+/**
+ * With `confineCommands` nothing of an agent's starts loose: refused where Seatbelt doesn't work, and for the CLIs
+ * with a sandbox of their own (Codex and the others), which can't start one inside ours.
+ */
+function confinementFor(ctx: HandlerContext, host: ConfineHost, req: MachineRequest): Confinement {
+  if (!(host.available ?? canConfine)()) throw new RunnerError("not_allowed", CONFINE_UNAVAILABLE);
+  if (!req.agent) throw new RunnerError("bad_request", "A command belongs to an agent");
+  const cli = req.op === "brain.turn" ? req.kind : req.op === "task.start" ? req.executor : undefined;
+  if (cli && cli !== "claude_code" && cli !== "claude" && cli !== "shell") {
+    throw new RunnerError(
+      "not_allowed",
+      "This computer keeps agents' commands to their folders, and it can do that only for Claude Code so far.",
+    );
+  }
+  return agentConfinement(host, {
+    id: String(req.agent.id),
+    folder: ctx.workspaceReal,
+    ...(ctx.grants ? { grants: ctx.grants } : {}),
+  });
+}
+
 async function doExec(
   ctx: HandlerContext,
   req: Extract<MachineRequest, { op: "exec" }>,
@@ -637,6 +667,7 @@ async function doExec(
     command,
     stdin: req.orcaInput === undefined ? undefined : `${req.orcaInput}\n`,
     cwd,
+    ...(ctx.confinement ? { confine: ctx.confinement } : {}),
     timeoutSeconds: clampInt(req.timeoutSeconds, 1, 24 * 3600, 60),
     maxOutputBytes: clampInt(req.maxOutputBytes, 1024, MAX_OUTPUT_BYTES, MAX_OUTPUT_BYTES),
     signal: scope.signal,
@@ -1045,6 +1076,7 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
   }
   // Protocol 10: the folders this agent may use besides its own.
   if (ctx.access && req.agent) ctx = { ...ctx, grants: await realFoldersFor(ctx.access(), String(req.agent.id)) };
+  if (ctx.confine && isHeldOp(req)) ctx = { ...ctx, confinement: confinementFor(ctx, ctx.confine, req) };
   if (req.op === "task.start" || req.op === "task.status" || req.op === "task.cancel" || req.op === "task.output") {
     return handleTask(ctx, req);
   }
@@ -1141,6 +1173,7 @@ async function routeRequest(ctx: HandlerContext, req: MachineRequest, scope: Req
         emit: () => {},
         ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
         ...(ctx.grant ? { grant: ctx.grant } : {}),
+        ...(ctx.confinement ? { confine: ctx.confinement } : {}),
       });
     }
     case "brain.route":
@@ -1721,6 +1754,7 @@ async function doBrainTurn(
     emit: (event) => scope.emit?.({ type: "brain.event", runId, event }),
     ...(ctx.grants && !chat ? { grants: ctx.grants } : {}),
     ...(ctx.grant ? { grant: ctx.grant } : {}),
+    ...(ctx.confinement ? { confine: ctx.confinement } : {}),
   });
   signedOut(ctx, req, final);
   scope.emit?.({ type: "brain.done", runId });
@@ -2033,7 +2067,14 @@ function handleTask(
       }
       requireTool(ctx, req.executor === "claude" ? "claude" : req.executor === "codex" ? "codex" : "commands");
       if (!req.agent) throw new RunnerError("bad_request", "A task belongs to an agent");
-      return tasks.start(req.agent, req, ctx.grants ? { grants: ctx.grants } : undefined, ctx.grant);
+      return tasks.start(
+        req.agent,
+        req,
+        ctx.grants || ctx.confinement
+          ? { ...(ctx.grants ? { grants: ctx.grants } : {}), ...(ctx.confinement ? { confine: ctx.confinement } : {}) }
+          : undefined,
+        ctx.grant,
+      );
     case "task.status":
       return tasks.status(req.agent, typeof req.taskId === "string" ? req.taskId : undefined);
     case "task.cancel":

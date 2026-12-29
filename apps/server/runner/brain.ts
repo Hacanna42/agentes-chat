@@ -89,6 +89,7 @@ import { DEBUG_LOG_MIN_CLAUDE, debugLogMark, slowTurn, turnEvidence } from "./cl
 import { withGitBash } from "./cli-install";
 import { coAuthorLines, commitAuthorEnv } from "./co-authors";
 import { ownBranches } from "./command-gate";
+import { type Confinement, claudeHomeLent, confinedSpawn, heldEnv, lend } from "./confine";
 import { ConsoleDecoder } from "./console-text";
 import { DELEGATED_RESULT_CHARS, type DelegatedBridge } from "./delegated-tools";
 import { hostMemAvailable, MIN_FREE_BYTES } from "./desktop-session";
@@ -2343,6 +2344,8 @@ export interface BrainTurnContext {
   accountHome?: string;
   /** Set by the manager (protocol 20): that folder's coding plan and key. */
   planKey?: { provider: PlanId; key: string };
+  /** `confineCommands` (ADR 0030 level 2): Claude Code and all it starts are held to these folders. */
+  confine?: Confinement;
   /** System mode, in a worker (protocol 29): what root handed this turn for its account. */
   grant?: AccountGrant;
   /** Set by the manager from `grant`: the account's Claude token, in the CLI's env only. */
@@ -3575,6 +3578,7 @@ export class BrainManager {
     // where that folder is (single-user mode only, `withSharedBin`).
     if (!launched) {
       applySharedBin(env, this.opts.sharedFolder?.());
+      if (ctx.confine) Object.assign(env, heldEnv(ctx.confine));
       Object.assign(env, runTmpEnv(brainTmpDir(id)));
     }
     const keyPlan = ctx.planKey ? planOf(ctx.planKey.provider) : undefined;
@@ -3745,7 +3749,16 @@ export class BrainManager {
       args,
       launched?.cwd ?? cwd,
       env,
-      this.opts.spawn,
+      ctx.confine && !delegated
+        ? confinedSpawn(
+            lend(lend(ctx.confine, claudeHomeLent(env.CLAUDE_CONFIG_DIR)), {
+              folders: [brainTmpDir(id)],
+              reads: [dir],
+              ...(debugFile ? { files: [debugFile] } : {}),
+            }),
+            this.opts.spawn,
+          )
+        : this.opts.spawn,
       ctx.oauthToken,
       settings.env,
     );
