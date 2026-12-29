@@ -41,9 +41,10 @@ import type { ContactOffer } from "./feedback-tools";
 import { inertLinks, pgSafeStringify } from "./format";
 import type { Judge } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
-import { insertMessage, type Message, messageView, workRequest } from "./messages";
+import { insertMessage, type Message, messageView, type PostedMessage, workRequest } from "./messages";
 import { notifyMissionApproval } from "./mission-tools";
 import { notifyQuestion } from "./notification-producers";
+import { releaseOffers } from "./offer-cards";
 import { enqueue, runJobAtWork } from "./outbox";
 import {
   type AgentQuestionRow,
@@ -1120,6 +1121,8 @@ export interface PauseRequests {
 
 /** The cards one pause posted (in the caller's transaction): `publishPauseCards` announces them after the commit. */
 export interface PostedPause {
+  /** What it had offered before it stopped (`releaseOffers`): above the cards it waits on, the newest thing there. */
+  offers: Message[];
   messages: Message[];
   approvals: Approval[];
   questions: AgentQuestionRow[];
@@ -1186,10 +1189,18 @@ export function runMessageMeta(
  * posts them where it reports (`brief.deliverTo`), never in its room. Each approval card carries the agent's
  * `why` and where it came from (`origin`); a consulted agent's approvals, questions and secret requests go to
  * whoever asked (ADR 0034), and its question and secret rows with them: answered from there, they resume it.
- * Runs inside the caller's transaction; nothing is published here (`publishPauseCards`).
+ * Runs inside the caller's transaction; nothing is published here (`publishPauseCards`). `lead`: what the run wrote
+ * right before asking, over the cards it offered (posted here, or with it already: `after`); null when it wrote
+ * nothing. None while its turn goes on: they wait for what it writes (`suspendedByBridge`).
  */
-export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseRequests): Promise<PostedPause> {
+export async function postPauseCards(
+  tx: Executor,
+  run: RunRow,
+  requests: PauseRequests,
+  lead?: PostedMessage | null,
+): Promise<PostedPause> {
   const out: PostedPause = {
+    offers: [],
     messages: [],
     approvals: [],
     questions: [],
@@ -1198,6 +1209,8 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
     superseded: [],
   };
   if (requests.approvals.length + requests.questions.length + requests.secretRequestIds.length === 0) return out;
+  if (lead !== undefined) out.offers = await releaseOffers(tx, run.id, lead);
+  const offered = (out.offers.at(-1) ?? lead?.after?.at(-1))?.createdAt.getTime();
   const trigger = await runTriggerOf(tx, run);
   const extra = runMessageMeta(run, trigger);
   const brief = run.background ? routineBriefOf(trigger?.meta) : null;
@@ -1249,6 +1262,7 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
         ...extra,
         ...(request && to.channelId === run.channelId && !to.threadId ? { replyTo: request } : {}),
       },
+      ...(offered ? { createdAt: new Date(offered + out.messages.length + 1) } : {}),
     });
     // Act with undo (ADR 0037): what the run changed so far rides on its first message (its receipts).
     if ((await linkRunActions(tx, run.orgId, run.id, message.id)) > 0) out.withReceipts.push(message.id);
@@ -1405,7 +1419,7 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
 export async function publishPauseCards(deps: { db: Database; pubsub?: PubSub }, run: RunRow, posted: PostedPause) {
   const { db, pubsub } = deps;
   if (pubsub) {
-    for (const m of await withWikiLinks(db, run.orgId, posted.messages.map(messageView))) {
+    for (const m of await withWikiLinks(db, run.orgId, [...posted.offers, ...posted.messages].map(messageView))) {
       await publishMessageCreated(pubsub, m);
     }
   }
@@ -1500,7 +1514,8 @@ export async function postLateCards(
     const held = await takeHeldCards(tx, runId, callId);
     if (!held) return null;
     const { run, status, requests, transcript } = held;
-    const pause = await postPauseCards(tx, run, requests);
+    // No turn left to write (no `callId`): what it offered goes above them now. Else it still waits for its words.
+    const pause = await postPauseCards(tx, run, requests, callId ? undefined : null);
     const postedCount = (transcript.postedCount ?? 0) + pause.messages.length;
     await tx
       .update(agentRuns)

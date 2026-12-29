@@ -6,6 +6,7 @@ import {
   type BrainTurn,
   cancelRun,
   createJobHandlers,
+  createSetupToolSource,
   drainLocalRuns,
   drainOutbox,
   executeToolForRun,
@@ -67,7 +68,7 @@ async function world(
   script: (turn: BrainTurn, n: number) => AsyncIterable<BrainEvent>,
   options: Pick<NonNullable<Parameters<typeof setup>[0]>, "judge"> = {},
 ) {
-  f = await setup({ askUser: true, toolSources: [fakeGithub().source], ...options });
+  f = await setup({ askUser: true, toolSources: [fakeGithub().source, createSetupToolSource({})], ...options });
   await grantScopes(f.db, f.org.id, f.agent.id, ALL_GITHUB_SCOPES);
   const machineId = await computerAgent(f);
   const { brain, seen } = scriptedComputerBrain((n, turn) => script(turn, n));
@@ -109,8 +110,19 @@ async function world(
     const output = await suspendRunForTool(f.jobDeps, run, call, { type: "secret", requestId: request?.id ?? "" });
     return { type: "tool_call", ...call, input: {}, executed: output };
   };
-  return { ask, drain, seen };
+  /** Offers an app to connect: a card nobody waits on (ADR 0349). */
+  const offer = async (turn: BrainTurn): Promise<BrainEvent> => {
+    const who = { orgId: turn.orgId, agentId: turn.agentId, runId: turn.runId, machineId };
+    const call = {
+      id: "offer",
+      name: "offer_connect_app",
+      input: { app: "linear", why: "Its tasks go in the notice." },
+    };
+    return { type: "tool_call", ...call, executed: await executeToolForRun(f.jobDeps, who, call) };
+  };
+  return { ask, offer, drain, seen };
 }
+const OFFER = "Connect Linear: Its tasks go in the notice.";
 
 describe.each(["question", "approval", "secret"] as const)("a %s asked mid-turn", (what) => {
   const waiting = what === "approval" ? "waiting_approval" : "waiting_input";
@@ -181,6 +193,25 @@ describe.each(["question", "approval", "secret"] as const)("a %s asked mid-turn"
     expect((await runNow())?.status).toBe(waiting);
   });
 
+  test("stands last, under its words and the card it offered before asking", async () => {
+    let meanwhile: string[] = [];
+    const w = await world(async function* (turn) {
+      yield await w.offer(turn);
+      yield await w.ask(turn, what);
+      meanwhile = [...heard];
+      await Bun.sleep(400);
+      yield { type: "text_delta", text: DRAFT };
+      yield { type: "done", text: DRAFT };
+    });
+    const heard = listen(f.general.id);
+    await post(f, "@dev write the notice");
+    await w.drain();
+
+    expect(meanwhile).toEqual([]);
+    expect(heard).toEqual([DRAFT, OFFER, "card", CARD[what], waiting]);
+    expect(await posted()).toEqual([DRAFT, OFFER, "card"]);
+  });
+
   test("never goes up for a run stopped before its turn ended", async () => {
     const w = await world(async function* (turn) {
       yield await w.ask(turn, what);
@@ -196,6 +227,53 @@ describe.each(["question", "approval", "secret"] as const)("a %s asked mid-turn"
     expect(await posted()).not.toContain("card");
     expect(heard).not.toContain(CARD[what]);
     expect((await runNow())?.status).toBe("canceled");
+  });
+});
+
+describe("a card it offered before asking", () => {
+  test("waits for its words when the question couldn't, and goes above it with them", async () => {
+    let meanwhile: string[] = [];
+    const w = await world(async function* (turn) {
+      yield await w.offer(turn);
+      yield await w.ask(turn, "question");
+      await w.drain(new Date(Date.now() + 40_000));
+      meanwhile = await posted();
+      yield { type: "text_delta", text: DRAFT };
+      yield { type: "done", text: DRAFT };
+    });
+    await post(f, "@dev write the notice");
+    await w.drain();
+
+    expect(meanwhile).toEqual(["card"]);
+    expect(await posted()).toEqual([DRAFT, OFFER, "card"]);
+  });
+
+  test("goes above the question when its server stopped, as no words are coming", async () => {
+    const w = await world(async function* (turn) {
+      yield await w.offer(turn);
+      yield await w.ask(turn, "question");
+      void drainLocalRuns(0, { graceMs: 0 });
+      yield { type: "error", code: "turn_left", message: "The turn goes on on the computer.", retryable: true };
+    });
+    await f.db.update(schema.machines).set({ protocol: HELD_TURN_PROTOCOL, connectedReplica: "web" });
+    await post(f, "@dev write the notice");
+    await w.drain();
+
+    expect(await posted()).toEqual([OFFER, "card"]);
+  });
+
+  test("still goes up when the approval was taken back before its card did", async () => {
+    const w = await world(async function* (turn, n) {
+      if (n > 0) return;
+      yield await w.offer(turn);
+      yield await w.ask(turn, "approval");
+      await f.db.update(schema.approvals).set({ status: "canceled" });
+      yield { type: "done", text: "" };
+    });
+    await post(f, "@dev write the notice");
+    await w.drain();
+
+    expect(await posted()).toEqual([OFFER]);
   });
 });
 
