@@ -147,8 +147,9 @@ per-user temp and cache folders are shut except for:
 - read only: tools installed in the home, the git config, the runner's program. In Claude Code's home, what a later
   Claude Code would run (`settings.json`, `hooks`, `plugins`…) is read only as well.
 
-Starting something outside the sandbox is closed too: opening apps, launchd jobs, Apple Events, the simulators' service,
-unix sockets other than the runner's own (Docker's among them), other processes' signals and environment.
+Starting something outside the sandbox is closed too: opening apps, launchd jobs, Apple Events, the person's shortcuts,
+the simulators' service, unix sockets other than the runner's own (Docker's among them), other processes' signals and
+environment.
 
 - **Never loose.** Where Seatbelt can't start, a request is refused. So are Codex and the other CLIs with a sandbox of
   their own: macOS doesn't let one start inside another. Codex does run held when told not to start its own, which is
@@ -161,5 +162,5 @@ allowed folder can be sent out), `/tmp`, names and sizes of paths already known,
 agents on one account, their sessions there), and the tools the runner runs itself (desktop, browser, phone, the owner's
 MCP servers), which keep their own rules (ADR 0031, 0032).
 
-What stops working in it: `sudo`, `ps`, `crontab`, `at`, `hdiutil create`, `simctl`, `swift build`, `mktemp` with no
-path, and sign-ins kept elsewhere in the home. Xcode builds and a real Docker weren't tried.
+What stops working in it: `sudo`, `ps`, `crontab`, `at`, `hdiutil create`, `simctl`, `shortcuts`, `swift build`,
+`mktemp` with no path, and sign-ins kept elsewhere in the home. Xcode builds and a real Docker weren't tried.

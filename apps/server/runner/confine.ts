@@ -48,13 +48,15 @@ const SYSTEM_SOCKETS = ["/private/var/run/mDNSResponder"];
 
 /**
  * System services that hand over or do what the sandbox closes: the clipboard, the screen (its windows, pictures of
- * them, keys and clicks), and the simulators' own, which starts any program of this computer outside the sandbox.
+ * them, keys and clicks), the simulators' own, which starts any program of this computer outside the sandbox, and the
+ * one that runs the person's shortcuts.
  */
 const CLOSED_SERVICES = [
   "com.apple.pasteboard.1",
   "com.apple.windowserver.active",
   "com.apple.replayd",
   "com.apple.CoreSimulator.CoreSimulatorService",
+  "com.apple.siri.VoiceShortcuts.xpc",
 ];
 
 /** A path as a profile's string. */

@@ -156,6 +156,13 @@ test.if(seatbelt)("other processes: not ended, and their environment isn't read"
   expect(other.exitCode ?? other.signalCode).toBeNull();
 });
 
+test.if(seatbelt)("what runs outside isn't asked to do it: the person's shortcuts, their login session", async () => {
+  const { exec } = setup();
+  // Both exit 0 when nothing holds them.
+  const out = await Promise.all(["shortcuts list", "launchctl setenv AGENTES_CONFINE_TEST 1"].map((c) => exec(c)));
+  for (const r of out) expect(r.exitCode).not.toBe(0);
+});
+
 test.if(seatbelt)("a frozen file is read and never written, renamed away or put back under its folder", async () => {
   const { ws, c } = setup();
   const acc = tempDir("acc-");
