@@ -63,8 +63,11 @@ const posted = async () => (await timeline(f)).filter((m) => m.author.type === "
 const runNow = async () => (await f.db.select().from(schema.agentRuns))[0];
 
 /** The agent on its computer, whose turns `script` plays; `ask` makes the call through the bridge. */
-async function world(script: (turn: BrainTurn, n: number) => AsyncIterable<BrainEvent>) {
-  f = await setup({ askUser: true, toolSources: [fakeGithub().source] });
+async function world(
+  script: (turn: BrainTurn, n: number) => AsyncIterable<BrainEvent>,
+  options: Pick<NonNullable<Parameters<typeof setup>[0]>, "judge"> = {},
+) {
+  f = await setup({ askUser: true, toolSources: [fakeGithub().source], ...options });
   await grantScopes(f.db, f.org.id, f.agent.id, ALL_GITHUB_SCOPES);
   const machineId = await computerAgent(f);
   const { brain, seen } = scriptedComputerBrain((n, turn) => script(turn, n));
@@ -231,4 +234,102 @@ test("what a person writes before they see the question is no answer to it", asy
     .from(schema.agentRuns)
     .where(and(eq(schema.agentRuns.orgId, f.org.id), eq(schema.agentRuns.id, question?.runId ?? "")));
   expect(first?.status).toBe("waiting_input");
+});
+
+describe("an answer written before the turn went on to another call", () => {
+  const ANSWER =
+    "Yes, both are in. The export now keeps the order of the columns as they are on the screen, and the totals row " +
+    "comes last instead of first. The second one was a typo in the address of the supplier: it went out with the old " +
+    "street until Tuesday, and I fixed it in the three orders still open. Nothing else used that address, I checked.";
+  const LEAD = "One thing is left before the fair.";
+  const note = (id = "note"): BrainEvent => ({
+    type: "tool_call",
+    id,
+    name: "Bash",
+    input: { command: "echo answered >> notes.md" },
+    executed: { content: "" },
+  });
+
+  test.each(["question", "approval", "secret"] as const)("stays above the %s it asks next", async (what) => {
+    const w = await world(async function* (turn) {
+      yield { type: "text_delta", text: ANSWER };
+      yield note();
+      yield await w.ask(turn, what);
+      yield { type: "done", text: "" };
+    });
+    await post(f, "@dev did both fixes go in?");
+    await w.drain();
+
+    expect(await posted()).toEqual([ANSWER, "card"]);
+  });
+
+  test("opens the words that lead to the question", async () => {
+    const w = await world(async function* (turn) {
+      yield { type: "text_delta", text: "Let me check." };
+      yield note("look");
+      yield { type: "text_delta", text: ANSWER };
+      yield note();
+      yield { type: "text_delta", text: LEAD };
+      yield await w.ask(turn, "question");
+      yield { type: "done", text: LEAD };
+    });
+    await post(f, "@dev did both fixes go in?");
+    await w.drain();
+
+    expect(await posted()).toEqual([`${ANSWER}\n\n${LEAD}`, "card"]);
+  });
+
+  test("is told by its length on the page: a Korean one takes half the letters", async () => {
+    const answer =
+      "네, 두 가지 모두 반영했어요. 내보내기는 이제 화면에 보이는 열 순서를 그대로 지키고, 합계 줄은 맨 아래에 나와요. " +
+      "거래처 주소는 화요일까지 예전 주소로 나갔는데, 아직 열려 있는 주문 세 건은 새 주소로 고쳤어요. " +
+      "그 주소를 쓰는 다른 곳은 없는지도 모두 확인했어요. 두 가지 다 오늘 아침부터 적용돼 있고, 더 고칠 것은 없어요.";
+    const w = await world(async function* (turn) {
+      yield { type: "text_delta", text: answer };
+      yield note();
+      yield { type: "text_delta", text: LEAD };
+      yield await w.ask(turn, "question");
+      yield { type: "done", text: LEAD };
+    });
+    await post(f, "@dev 두 가지 다 반영됐어?");
+    await w.drain();
+
+    expect(await posted()).toEqual([`${answer}\n\n${LEAD}`, "card"]);
+  });
+
+  test("is said once when the turn writes it again whole", async () => {
+    const rewritten = `${ANSWER.replace("Yes, both are in.", "Both are in now.")} The fair is next.`;
+    const w = await world(
+      async function* (turn) {
+        yield { type: "text_delta", text: ANSWER };
+        yield note();
+        yield { type: "text_delta", text: rewritten };
+        yield await w.ask(turn, "question");
+        yield { type: "done", text: rewritten };
+      },
+      { judge: (kind) => (kind === "held_reply" ? "reply" : undefined) },
+    );
+    await post(f, "@dev did both fixes go in?");
+    await w.drain();
+
+    expect(await posted()).toEqual([rewritten, "card"]);
+  });
+
+  test("stays above the question of an agent that thinks with a model, too", async () => {
+    f = await setup({
+      askUser: true,
+      toolSources: [fakeGithub().source],
+      reply: (req) => {
+        if (!JSON.stringify(req.messages).includes("tool_result"))
+          return { chunks: [ANSWER], toolUses: [{ name: "github_get_pr", input: { repo: "acme/app", pr: 42 } }] };
+        const why = "The stand needs a size before anything is ordered.";
+        return { chunks: [LEAD], toolUses: [{ name: "ask_user", input: { why, question: "Which size?" } }] };
+      },
+    });
+    await grantScopes(f.db, f.org.id, f.agent.id, ALL_GITHUB_SCOPES);
+    await post(f, "@dev did both fixes go in?");
+    await drainOutbox(f.db, f.handlers);
+
+    expect(await posted()).toEqual([`${ANSWER}\n\n${LEAD}`, "card"]);
+  });
 });

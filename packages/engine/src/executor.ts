@@ -457,6 +457,7 @@ import { computerTurnParts, createProfiler, type Span, type StageTiming, spanUni
 import { ASK_USER_TOOL, mailQuestionResult, QUESTION_MAX_CHARS, questionResult } from "./questions";
 import {
   ANSWER_NUDGE,
+  answerSized,
   endsWithSentinel,
   isSentinelOnly,
   PASS_TOOL,
@@ -3773,6 +3774,13 @@ async function executeRunInner(
    */
   const repeatsLastPost = (text: string) =>
     text.trim() !== "" && (text.trim() === transcript?.lastPosted || text.trim() === transcript?.repliedHere);
+  /** What `reply` leaves of `held`, words nobody has seen: a judge call. An error keeps both. */
+  const readOver = async (held: string, reply: string) =>
+    judge
+      ? await heldReplyRead(judge, { orgId: run.orgId, agentId: run.agentId, runId: run.id, held, reply }).catch(
+          () => "both" as const,
+        )
+      : "both";
   /**
    * What a message of the run says when it held a reply back (`held`): `words` alone when they stand on their own, the
    * held reply with them, or the held reply alone when they add nothing ("nothing to add", "see above", no words, the
@@ -3780,16 +3788,7 @@ async function executeRunInner(
    * (`heldMeanwhile`) is never replaced: what the run went on with is a part it adds, whatever it is about.
    */
   const heldWords = async (words: string): Promise<string> => {
-    const read = async (held: string) =>
-      judge
-        ? await heldReplyRead(judge, {
-            orgId: run.orgId,
-            agentId: run.agentId,
-            runId: run.id,
-            held,
-            reply: words,
-          }).catch(() => "both" as const)
-        : "both";
+    const read = (held: string) => readOver(held, words);
     const shown = transcript?.addsTo ? transcript.lastPosted : undefined;
     if (shown && transcript) {
       if (words && words.trim() !== shown && (await read(shown)) !== "held") return words;
@@ -3807,6 +3806,16 @@ async function executeRunInner(
   };
   /** Asked for more in the call before its answer was heard (`UNHEARD_NOTE`): what it writes as it stops may hold it. */
   const unheardAnswer = () => Boolean(callAsk && transcript?.heldWording);
+  /**
+   * `lead`, the words that go with a pause's cards, under the last whole answer the turn wrote before them (`answer`)
+   * and then went on to another call (it answered, saved a note, and asked something else): nobody has read it, and a
+   * card is no answer to who wrote.
+   */
+  const underAnswer = async (answer: string, lead: string): Promise<string> => {
+    if (!answer || lead.includes(answer) || repeatsLastPost(answer)) return lead;
+    const read = answerSized(lead) ? await readOver(answer, lead) : "both";
+    return read === "reply" ? lead : read === "held" || !lead ? answer : `${answer}\n\n${lead}`;
+  };
   const pauseWords = async (lead: string, asksQuestion: boolean) => {
     const said = await heldWords(lead);
     const forTeam = said && said === lead && !asksQuestion && fromApp(await authority());
@@ -6703,7 +6712,7 @@ async function executeRunInner(
   const suspendedByBridge = async (
     status: "waiting_approval" | "waiting_input",
     said: string,
-    turnText?: Pick<TurnText, "textBefore" | "textAfter">,
+    turnText?: Pick<TurnText, "textBefore" | "textAfter" | "answerBefore">,
   ) => {
     await deferred;
     const [row] = await db.select({ transcript: agentRuns.transcript }).from(agentRuns).where(eq(agentRuns.id, run.id));
@@ -6712,8 +6721,8 @@ async function executeRunInner(
     if (stored?.pending) t.pending = stored.pending;
     // What the brain wrote right before asking leads to its question, and what it wrote after asking is often what the
     // card asks about (the draft it asks to approve): both read before the card, without the lines that only repeat
-    // it. Never what it wrote before an earlier call of the turn (narration, or a draft it dropped half-written for
-    // that call and wrote again after it).
+    // it. Of what it wrote before an earlier call of the turn, only a whole answer (`underAnswer`): never narration, or
+    // a draft it dropped half-written for that call and wrote again after it.
     const asked = await bridgedQuestionCard(db, t);
     // Never the line it said on the way again (`say_now`, ADR 0207): the turn's lines are on the transcript by now.
     let text = withoutSaidNow(pauseLead(stripSentinel(said)), t.saidNow);
@@ -6722,16 +6731,21 @@ async function executeRunInner(
       const left = withoutShown(stripSentinel(turnText.textAfter(asked.askedAt, ASKED_GRACE_MS)), asked.shown);
       // Short text after the call is the question in other words or a sign-off ("I'll wait"), never posted; a draft
       // it asks about is longer.
-      const after = left.length >= WORKING_TEXT_MAX ? left : "";
+      const after = answerSized(left) ? left : "";
       // A draft cut short by the call and written again after it is said once.
       const both = before && !after.includes(before) ? [before, after].filter(Boolean).join("\n\n") : after;
       text = withoutSaidNow(both, t.saidNow);
-    } else if (unheardAnswer()) {
-      const askedAt = Math.min(...(t.pending?.calls ?? []).flatMap((c) => (c.bridged && c.askedAt) || []));
-      const before = Number.isFinite(askedAt) ? (turnText?.textBefore(askedAt, ASKED_GRACE_MS) ?? "") : "";
-      const [lead, last] = [stripSentinel(before), stripSentinel(said)];
-      text = withoutSaidNow(last.includes(lead) ? last : [lead, last].filter(Boolean).join("\n\n"), t.saidNow);
     }
+    const askedAt =
+      asked?.askedAt ?? Math.min(...(t.pending?.calls ?? []).flatMap((c) => (c.bridged && c.askedAt) || []));
+    const turnSaid = Number.isFinite(askedAt) ? turnText : undefined;
+    const clean = (words = "") => withoutSaidNow(stripSentinel(words).trim(), t.saidNow);
+    const before = clean(turnSaid?.textBefore(askedAt, ASKED_GRACE_MS));
+    if (!asked && unheardAnswer()) {
+      const last = clean(said);
+      text = last.includes(before) ? last : [before, last].filter(Boolean).join("\n\n");
+    } else if (!asked && answerSized(before) && !run.background) text = await underAnswer(before, text);
+    if (!run.background) text = await underAnswer(clean(turnSaid?.answerBefore(askedAt, ASKED_GRACE_MS)), text);
     // A background run never posts by itself (ADR 0053 §5): its cards speak for it.
     if (run.background || repeatsLastPost(text)) text = "";
     const { said: words, mark } = await pauseWords(text, asked !== null);
@@ -9212,10 +9226,16 @@ async function executeRunInner(
         transcript.pending = { calls };
         const t = transcript;
         // Only this turn's text: what leads to a question, or what says more than an approval's or a secret's
-        // card, with a reply it held back (`heldWords`). Earlier narration is in the steps. A background run never
-        // posts by itself (ADR 0053 §5): its cards speak for it.
+        // card, with a reply it held back (`heldWords`) and an answer nobody read (`underAnswer`). Earlier narration is
+        // in the steps. A background run never posts by itself (ADR 0053 §5): its cards speak for it.
         const text = withoutSaidNow(stripSentinel(turnText), t.saidNow);
-        const spoken = run.background ? "" : asks.length > 0 || unheardAnswer() ? text : pauseLead(text);
+        const lead = asks.length > 0 || unheardAnswer() ? text : pauseLead(text);
+        const answer = t.messages
+          .slice(t.postedUpTo)
+          .flatMap((m) => (m.role === "assistant" ? withoutSaidNow(stripSentinel(textOf(m.content)), t.saidNow) : []))
+          .filter((said) => answerSized(said) && said !== text)
+          .at(-1);
+        const spoken = run.background ? "" : await underAnswer(answer ?? "", lead);
         const { said, mark } = await pauseWords(repeatsLastPost(spoken) ? "" : spoken, asks.length > 0);
         // Its cards are its next step: a reply held for its wording no longer stands in for an answer.
         delete t.heldWording;
@@ -11068,9 +11088,6 @@ function postAgentMessage(
   });
 }
 
-/** Model text this long is read as the answer: what it writes before a tool call ("I need the inbox id") is shorter. */
-const WORKING_TEXT_MAX = 280;
-
 type TurnText = ReturnType<typeof createTurnText>;
 
 /**
@@ -11098,7 +11115,7 @@ function createTurnText(
   let openAt = 0;
   const showable = (final: boolean) => {
     const open = all.slice(openAt);
-    return final || open.trim().length >= WORKING_TEXT_MAX ? kept + open : kept;
+    return final || answerSized(open) ? kept + open : kept;
   };
   const scrubbed = (text: string) => (first.scrub ? scrubSignIns(text, "••••").text : text);
   /** When each piece arrived: [ms, length of `all` once it was added]. */
@@ -11109,11 +11126,11 @@ function createTurnText(
    * again after it. Nothing posted ever glues them.
    */
   const breaks: [number, number][] = [];
-  /** The turn's text from `start` cut at those calls, each stretch trimmed, empty ones left out. */
-  const stretchesFrom = (start: number) => {
+  /** The turn's text from `start` to `end` cut at those calls, each stretch trimmed, empty ones left out. */
+  const stretchesFrom = (start: number, end = all.length) => {
     const out: string[] = [];
     let from = start;
-    for (const cut of [...breaks.map(([, at]) => at).filter((at) => at > start), all.length]) {
+    for (const cut of [...breaks.map(([, at]) => at).filter((at) => at > start && at < end), end]) {
       const piece = all.slice(from, cut).trim();
       if (piece) out.push(piece);
       from = cut;
@@ -11220,6 +11237,11 @@ function createTurnText(
     textBefore(askedAt: number, graceMs = 0) {
       const [start, end] = askedSpan(askedAt, graceMs);
       return all.slice(start, end);
+    },
+    /** The last whole answer it wrote before what led to that call (`textBefore`'s start), then went on to another. */
+    answerBefore(askedAt: number, graceMs = 0) {
+      const [start] = askedSpan(askedAt, graceMs);
+      return stretchesFrom(0, start).filter(answerSized).at(-1) ?? "";
     },
     /** What it wrote after that call (`textBefore`'s end), the stretches between its later calls set apart. */
     textAfter(askedAt: number, graceMs = 0) {
