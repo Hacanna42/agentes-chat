@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import type { EventEmitter } from "node:events";
 import {
   existsSync,
@@ -51,6 +51,13 @@ afterEach(async () => {
 const holds = confineProblem() === null;
 const mac = process.platform === "darwin";
 const linux = process.platform === "linux";
+
+/** Asks another app what it is through Accessibility: 0 when it answers, a negative number when it isn't reached. */
+const askApp = (pid: string) =>
+  `osascript -l JavaScript -e 'ObjC.import("ApplicationServices"); $.AXUIElementCopyAttributeValue($.AXUIElementCreateApplication(${pid}), $("AXRole"), Ref())'`;
+const finder = mac ? spawnSync("pgrep", ["-x", "Finder"], { encoding: "utf8" }).stdout.trim().split("\n")[0] : "";
+/** Only where whoever runs the tests has the Accessibility permission (CI doesn't): without it nothing is reached. */
+const reachesApps = !!finder && spawnSync("/bin/sh", ["-c", askApp(finder)], { encoding: "utf8" }).stdout === "0\n";
 const RUNNER = path.resolve(import.meta.dir, "../../runner/main.ts");
 const FAKE = path.join(import.meta.dir, "fake-claude.mjs");
 /** Its own each run: an agent's temp folder is named after it, and another file's tests end by deleting theirs. */
@@ -283,6 +290,17 @@ test.if(holds && mac)(
     for (const r of out) expect(r.exitCode).not.toBe(0);
   },
 );
+
+test.if(holds && reachesApps)("another app isn't reached through Accessibility", async () => {
+  const { exec } = setup();
+  const [held, loose] = await Promise.all([
+    exec(askApp(finder as string)),
+    exec(askApp(finder as string), { confine: undefined }),
+  ]);
+  expect(loose.stdout).toBe("0\n");
+  // The script ran and was told no.
+  expect(held.stdout).toMatch(/^-\d+\n$/);
+});
 
 test.if(holds)("a frozen file is read and never written, renamed away or put back under its folder", async () => {
   const { ws, c } = setup();

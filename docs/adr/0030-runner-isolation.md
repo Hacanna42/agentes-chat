@@ -162,7 +162,8 @@ What is lent:
   Claude Code would run (`settings.json`, `hooks`, `plugins`…) is read only as well.
 
 Starting something outside the sandbox is closed too: on macOS opening apps, launchd jobs, Apple Events, the person's
-shortcuts and the simulators' service; on both, unix sockets other than the runner's own (Docker's and the session bus's
+shortcuts, the simulators' service, and other apps' windows through Accessibility, whose permission a command has when
+the app that runs the runner has it; on both, unix sockets other than the runner's own (Docker's and the session bus's
 among them), other processes' signals and environment.
 
 - **Never loose.** A request is refused, with the reason, where the computer can't hold it: Seatbelt or bubblewrap
@@ -201,8 +202,8 @@ What stops working in it:
 
 - on both: `sudo`, `crontab`, `at`, sign-ins kept elsewhere in the home, commits signed with the person's key, and git in
   an allowed folder whose repository starts above it;
-- on macOS: `ps`, `hdiutil create`, `simctl`, `shortcuts`, `swift build`, `mktemp` with no path, and commands that talk
-  to an app of the person's, such as Orca's. Xcode builds and a real Docker weren't tried;
+- on macOS: `ps`, `hdiutil create`, `simctl`, `shortcuts`, `swift build`, `xcodebuild`, headless Chrome, `mktemp` with
+  no path, and commands that talk to an app of the person's, such as Orca's. A real Docker wasn't tried;
 - on Linux: programs that need the graphics card or KVM, windows on the agent's desktop, and moving an allowed folder
   itself. What a command writes elsewhere in the home vanishes or is refused, and one stopped by force takes what it
   left in the background with it. The list of Claude Code processes that only wait (ADR 0057) has bubblewrap's instead.

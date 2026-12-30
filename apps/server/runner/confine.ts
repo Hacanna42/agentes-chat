@@ -123,6 +123,9 @@ export function confineProfile(c: Confinement): string {
       "deny mach-lookup",
       CLOSED_SERVICES.map((name) => `(global-name ${quoted(name)})`),
     ),
+    // What the session's other programs listen on under a name of their own. Every app takes Accessibility's requests
+    // there: with that permission given to the runner's app, a command could press another app's buttons.
+    '(deny mach-lookup (local-name-prefix ""))',
     // Other processes: not ended, nor their environment read (keys are handed over there).
     "(deny signal)",
     "(allow signal (target same-sandbox))",
