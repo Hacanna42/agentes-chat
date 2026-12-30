@@ -15,6 +15,7 @@ import {
   SANDBOX_SCOPE,
   storeMachinePermissions,
   type ToolContext,
+  updateComputerDevice,
 } from "../src";
 import { fakeHub } from "./desktop-fixtures";
 import { addMember, type Fixture, setup } from "./fixtures";
@@ -412,6 +413,26 @@ test("a routine is its creator's request: the owner's runs, a colleague's asks",
   };
   expect((await fires(f.owner.id)).type).toBe("result");
   expect((await fires(bruno.id)).type).toBe("approval");
+});
+
+test("its owner turns the asking off for a computer, and on again; the agent's approvals level decides meanwhile", async () => {
+  const a = await appsSetup();
+  const { ctx } = await colleagueAsks();
+  const ask = (appsAskOwner: boolean) =>
+    updateComputerDevice({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, a.machineId, { appsAskOwner });
+  expect((await a.invokeAs(ctx, "apps_read", { app: "Mail" })).type).toBe("approval");
+
+  await ask(false);
+  expect((await a.invokeAs(ctx, "apps_list", {})).type).toBe("result");
+  expect((await a.invokeAs(ctx, "apps_read", { app: "Mail" })).type).toBe("result");
+  expect((await a.invokeAs(ctx, "apps_act", { do: "click", ref: "@s1abc:e3" })).type).toBe("result");
+  // Sending still asks at this level, and whoever answers for the agent may say yes, not the computer's owner alone.
+  const send = await a.invokeAs(ctx, "apps_act", { do: "click", ref: "@s1abc:e1", why });
+  if (send.type !== "approval") throw new Error("expected a card");
+  expect(send.approval.approvers?.required ?? false).toBe(false);
+
+  await ask(true);
+  expect((await a.invokeAs(ctx, "apps_read", { app: "Mail" })).type).toBe("approval");
 });
 
 test("the computer the server runs on is its person's too; one marked the workspace's is everyone's", async () => {

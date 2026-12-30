@@ -46595,6 +46595,9 @@
   "errors.device.shareOwnerOnly": {
     "value": "Only the person who connected this computer can let agents use its internet. You can turn it off."
   },
+  "errors.device.appsOwnerOnly": {
+    "value": "Only the person who connected this computer can turn this off. You can turn it on."
+  },
   "errors.device.shareConnectedOnly": {
     "value": "Only a computer someone connected can share its internet with the agents."
   },
@@ -48268,6 +48271,12 @@
   },
   "devices.tasksAutoHint": {
     "value": "Agents start background tasks while this computer has memory to spare, keeping 1.5 GB free for your own apps. The rest wait their turn."
+  },
+  "devices.appsAsk": {
+    "value": "Ask before using apps for others"
+  },
+  "devices.appsAskHint": {
+    "value": "When someone else's request needs an app on this computer, the person who connected it has to allow it first: once per app for each request, and every time something is sent, paid, published or deleted. Off: agents use its apps for anyone who can ask them, and only each agent's approvals setting applies."
   },
   "devices.pushHarder": {
     "value": "Push harder"

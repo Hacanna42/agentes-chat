@@ -29,7 +29,8 @@ import { untrustedBlock } from "../untrusted";
  * and run code (driving apps reaches what commands reach). The agent reads an app's accessibility tree, acts on an
  * element by its ref, and reads again; the person's pointer and keyboard are never taken. An action that sends,
  * pays, publishes or deletes asks a person exactly as the agent's approvals level says. When anyone else's words are
- * behind the run, the computer's person says yes first, whatever that level (`othersAsk`).
+ * behind the run, the computer's person says yes first, whatever that level, unless they turned that off for the
+ * computer (`othersAsk`).
  */
 
 export const APPS_TOOLS = ["apps_list", "apps_read", "apps_act"] as const;
@@ -347,7 +348,8 @@ export function createPersonAppsToolSource(deps: PersonAppsToolDeps): ToolSource
 
   /**
    * The agent's computer, when it is somebody's own and anyone else's words are behind the run (ADR 0258, addendum of
-   * 2026-12-31). Null: its person's own request, a computer marked the workspace's, or one whose person left.
+   * 2026-12-31). Null: its person's own request, a computer marked the workspace's, one whose person left, or one
+   * whose person turned the asking off (`machines.apps_ask_owner`).
    */
   async function othersAsk(
     ctx: Pick<ToolContext, "db" | "orgId" | "agentId" | "runId"> & RunRef,
@@ -356,7 +358,8 @@ export function createPersonAppsToolSource(deps: PersonAppsToolDeps): ToolSource
     const machineId = await toolMachineId(ctx.db, agent, ctx);
     const machine = machineId ? await getMachine(ctx.db, ctx.orgId, machineId) : null;
     const ownerId = machine?.pairedByUserId;
-    if (!machine || !ownerId || machine.belongsToWorkspace || (await onlyTheirWords(ctx, ownerId))) return null;
+    if (!machine?.appsAskOwner || !ownerId || machine.belongsToWorkspace) return null;
+    if (await onlyTheirWords(ctx, ownerId)) return null;
     const { approvers } = await ownerApprovers(ctx.db, ctx.orgId, ownerId, null, true);
     return approvers ? { ownerId, machineId: machine.id, name: machine.name } : null;
   }

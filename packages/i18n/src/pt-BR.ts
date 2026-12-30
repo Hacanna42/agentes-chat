@@ -20079,6 +20079,7 @@ export const ptBR = {
       spillOwnerOnly: "Só quem conectou este computador pode ligar a ajuda dele. Você pode desligar.",
       shareOwnerOnly:
         "Só quem conectou este computador pode deixar os agentes usarem a internet dele. Você pode desligar.",
+      appsOwnerOnly: "Só quem conectou este computador pode desligar isto. Você pode ligar.",
       shareConnectedOnly: "Só um computador que alguém conectou pode compartilhar a internet com os agentes.",
       shareOff: "Ligue “Agentes usam a internet deste computador” primeiro e depois escolha usar só a internet dele.",
       tasksOwnerOnly: "Só quem conectou este computador pode mudar quantas tarefas ele roda ao mesmo tempo.",
@@ -20773,6 +20774,9 @@ export const ptBR = {
     tasksAutoFull: "Automático · {{running}} rodando · cheio por enquanto",
     tasksAutoHint:
       "Os agentes começam tarefas em segundo plano enquanto este computador tem memória sobrando, deixando 1,5 GB livres para os seus apps. As outras esperam a vez.",
+    appsAsk: "Perguntar antes de usar apps para outros",
+    appsAskHint:
+      "Quando o pedido de outra pessoa precisa de um app deste computador, quem o conectou tem que permitir antes: uma vez por app em cada pedido, e sempre que algo for enviado, pago, publicado ou apagado. Desligado: os agentes usam os apps dele para qualquer pessoa que possa pedir, e só vale a configuração de aprovações de cada agente.",
     pushHarder: "Forçar mais",
     pushHarderHint:
       "Mais tarefas ao mesmo tempo: só 0,5 GB de memória fica livre e o processador ocupado não as segura. Os seus apps podem ficar lentos.",

@@ -20691,6 +20691,7 @@ export const en = {
       spillOwnerOnly: "Only the person who connected this computer can turn its help on. You can turn it off.",
       shareOwnerOnly:
         "Only the person who connected this computer can let agents use its internet. You can turn it off.",
+      appsOwnerOnly: "Only the person who connected this computer can turn this off. You can turn it on.",
       shareConnectedOnly: "Only a computer someone connected can share its internet with the agents.",
       /** "Use only this computer's internet" asked while the computer doesn't lend it (ADR 0237). */
       shareOff: "Turn on “Agents use this computer's internet” first, then choose to use only its internet.",
@@ -21453,6 +21454,13 @@ export const en = {
     tasksAutoFull: "Automatic · {{running}} running · full for now",
     tasksAutoHint:
       "Agents start background tasks while this computer has memory to spare, keeping 1.5 GB free for your own apps. The rest wait their turn.",
+    /**
+     * A switch on one person's own computer (ADR 0258): an agent working on anyone else's request waits for that
+     * person's yes before it uses their apps. The hint is read by them and by admins.
+     */
+    appsAsk: "Ask before using apps for others",
+    appsAskHint:
+      "When someone else's request needs an app on this computer, the person who connected it has to allow it first: once per app for each request, and every time something is sent, paid, published or deleted. Off: agents use its apps for anyone who can ask them, and only each agent's approvals setting applies.",
     pushHarder: "Push harder",
     pushHarderHint:
       "More tasks at once: only 0.5 GB of memory stays free and a busy processor doesn't hold them. Your own apps may slow down.",
