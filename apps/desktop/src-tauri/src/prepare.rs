@@ -187,10 +187,11 @@ static ACCESSIBILITY_ASKED: AtomicBool = AtomicBool::new(false);
 /// What the app does when the person asks for Screen Recording or Accessibility: nothing once on; the first time in
 /// this run, macOS's own prompt, after forgetting the app's old entry (`tccutil reset`): a grant names the build it was
 /// given to, so after an update an ad-hoc signed app's switch shows on while macOS refuses this build and prompts on
-/// every use, and turning it off and on again doesn't help. Afterwards, the pane in System Settings. Whether it is on
-/// now.
+/// every use, and turning it off and on again doesn't help. Afterwards, the pane in System Settings; the first time too
+/// where macOS shows no prompt (`prompts`), or the button would do nothing. Whether it is on now.
 struct PrivacyAsk<'a> {
     asked: &'a AtomicBool,
+    prompts: bool,
     allowed: &'a dyn Fn() -> bool,
     reset: &'a dyn Fn(),
     prompt: &'a dyn Fn() -> bool,
@@ -206,7 +207,21 @@ fn privacy_ask(ask: PrivacyAsk) -> bool {
         return false;
     }
     (ask.reset)();
-    (ask.prompt)()
+    let on = (ask.prompt)();
+    if !on && !ask.prompts {
+        (ask.pane)();
+    }
+    on
+}
+
+/// Whether macOS answers an ask for Accessibility with its prompt. From 27.3 on it shows nothing to an app that isn't
+/// an assistive one: the person adds it by hand under System & App Protection Override, which the Accessibility pane's
+/// link opens there. A version that can't be read counts as one of those: a pane too many beats a button that does
+/// nothing.
+fn accessibility_prompts(version: Option<&str>) -> bool {
+    let mut parts = version.unwrap_or_default().split('.').map(|n| n.parse::<u32>().ok());
+    let Some(major) = parts.next().flatten() else { return false };
+    (major, parts.next().flatten().unwrap_or(0)) < (27, 3)
 }
 
 #[cfg(target_os = "macos")]
@@ -230,6 +245,7 @@ pub async fn screen_request(app: AppHandle) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         privacy_ask(PrivacyAsk {
             asked: &SCREEN_ASKED,
+            prompts: true,
             allowed: &|| screen_allowed(false),
             reset: &|| tcc_reset("ScreenCapture", &identifier),
             prompt: &|| screen_allowed(true),
@@ -248,8 +264,8 @@ extern "C" {
     fn AXIsProcessTrustedWithOptions(options: *const objc2::runtime::AnyObject) -> bool;
 }
 
-/// `ask`: macOS's own prompt, which lists the app under Accessibility and leads to that pane; either way, whether the
-/// app is allowed now.
+/// `ask`: macOS's own prompt, which lists the app under Accessibility and leads to that pane (`accessibility_prompts`:
+/// not on every version); either way, whether the app is allowed now.
 #[cfg(target_os = "macos")]
 fn accessibility_allowed(ask: bool) -> bool {
     use objc2::runtime::AnyObject;
@@ -289,6 +305,7 @@ pub async fn accessibility_request(app: AppHandle) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         privacy_ask(PrivacyAsk {
             asked: &ACCESSIBILITY_ASKED,
+            prompts: accessibility_prompts(system_version().as_deref()),
             allowed: &|| accessibility_allowed(false),
             reset: &|| tcc_reset("Accessibility", &identifier),
             prompt: &|| accessibility_allowed(true),
@@ -502,6 +519,7 @@ mod tests {
         let ask = || {
             privacy_ask(PrivacyAsk {
                 asked: &asked,
+                prompts: true,
                 allowed: &|| on.get(),
                 reset: &|| calls.borrow_mut().push("reset"),
                 prompt: &|| {
@@ -518,6 +536,46 @@ mod tests {
         on.set(true);
         assert!(ask());
         assert_eq!(calls.borrow().len(), 4);
+    }
+
+    #[test]
+    fn where_macos_shows_no_prompt_the_first_ask_opens_settings_too() {
+        use std::cell::RefCell;
+        let calls = RefCell::new(Vec::new());
+        let ask = |asked: &AtomicBool, allowed_by_then: bool| {
+            privacy_ask(PrivacyAsk {
+                asked,
+                prompts: false,
+                allowed: &|| false,
+                reset: &|| calls.borrow_mut().push("reset"),
+                prompt: &|| {
+                    calls.borrow_mut().push("prompt");
+                    allowed_by_then
+                },
+                pane: &|| calls.borrow_mut().push("pane"),
+            })
+        };
+        let asked = AtomicBool::new(false);
+        assert!(!ask(&asked, false));
+        assert_eq!(*calls.borrow(), ["reset", "prompt", "pane"]);
+        assert!(!ask(&asked, false));
+        assert_eq!(*calls.borrow(), ["reset", "prompt", "pane", "pane"]);
+        // On by the time macOS was asked: nothing left to open.
+        calls.borrow_mut().clear();
+        assert!(ask(&AtomicBool::new(false), true));
+        assert_eq!(*calls.borrow(), ["reset", "prompt"]);
+    }
+
+    #[test]
+    fn macos_prompts_for_accessibility_before_27_3_only() {
+        for version in ["11.7.10", "15.1", "26.6.2", "27", "27.0", "27.2.1"] {
+            assert!(accessibility_prompts(Some(version)), "{version}");
+        }
+        for version in ["27.3", "27.3.1", "27.10", "28.0"] {
+            assert!(!accessibility_prompts(Some(version)), "{version}");
+        }
+        assert!(!accessibility_prompts(Some("")));
+        assert!(!accessibility_prompts(None));
     }
 
     #[test]

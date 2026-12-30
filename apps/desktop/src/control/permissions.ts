@@ -75,7 +75,8 @@ export const viaSettings = (p: MacPermission, grant: Grant) => p === "disk" || g
 
 /**
  * The app's own ask for a permission, where it has one: macOS's prompt once a run, after forgetting the entry an
- * earlier build left (its switch shows on while macOS refuses this one), and the pane after that. Null: only its pane.
+ * earlier build left (its switch shows on while macOS refuses this one), and the pane after that, or at once where
+ * macOS shows no prompt (Accessibility from 27.3 on). Null: only its pane.
  */
 export function appAsk(host: Host, p: OsPermission | MacPermission): (() => Promise<boolean>) | null {
   if (p === "screen") return () => host.requestScreenAccess();

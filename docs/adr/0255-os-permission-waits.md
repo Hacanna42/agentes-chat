@@ -69,6 +69,9 @@ On a person's Mac, macOS's privacy controls (TCC) refuse what an agent's work do
 - Its button does what Screen Recording's does (`accessibility_request`): the first press in a run of the app forgets
   the app's own old entry (`tccutil reset Accessibility <bundle id>`, its own entry only) and raises macOS's prompt;
   later presses open the pane. An entry that is on for this build is never reset.
+- macOS 27.3 split the permission and shows no prompt for it to an app that isn't an assistive one, which now goes under
+  System & App Protection Override. From 27.3 on (`accessibility_prompts`) the first press opens the pane too, after the
+  reset and the ask; the pane's link is the same.
 - Back from System Settings twice with it still off, the sheet says how to clear the old entry by hand: remove
   agentes.chat with −, then add it again with +. Only for Accessibility: Screen Recording and Full Disk Access may read
   off until the app reopens, so a miss there says nothing.
