@@ -6586,7 +6586,8 @@
       "noUndo": "Non si può annullare",
       "revert": "Si può annullare con un revert",
       "unsent": "Resta nelle bozze: non viene inviato nulla",
-      "computer": "Può modificare file sul computer dove lavora"
+      "computer": "Può modificare file sul computer dove lavora",
+      "app": "Vale per questa app fino alla fine di questa richiesta. Inviare, pagare o eliminare chiede di nuovo"
     },
     "seeWholeText": "Vedi tutto il testo",
     "requestDetails": "Dettagli della richiesta",
@@ -6647,6 +6648,12 @@
         "destructionNamed": "Conferma “{{target}}”, senza poter tornare indietro",
         "disclosure": "Invia dati privati",
         "disclosureNamed": "Invia dati privati con “{{target}}”"
+      },
+      "person_apps": {
+        "list": "Vedi quali app sono aperte su {{computer}}",
+        "use": "Usa “{{app}}” su {{computer}}",
+        "press": "Premi “{{target}}” in “{{app}}” su {{computer}}",
+        "type": "Scrivi “{{target}}” in “{{app}}” su {{computer}}"
       },
       "replaceNamed": "Sostituisci {{target}}",
       "replaceNamedWith": "Sostituisci {{target}} con {{source}}",

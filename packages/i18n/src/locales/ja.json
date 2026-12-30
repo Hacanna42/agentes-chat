@@ -6145,7 +6145,8 @@
       "noUndo": "取り消せません",
       "revert": "revertで取り消せます",
       "unsent": "下書きに残ります: 何も送信されません",
-      "computer": "作業中のコンピューター上のファイルを変更することがあります"
+      "computer": "作業中のコンピューター上のファイルを変更することがあります",
+      "app": "この依頼が終わるまで、このアプリに有効です。送信、支払い、削除はその都度確認します"
     },
     "seeWholeText": "テキスト全体を表示",
     "requestDetails": "依頼の詳細",
@@ -6198,6 +6199,12 @@
         "destructionNamed": "「{{target}}」を確定（元に戻せません）",
         "disclosure": "非公開データを送信",
         "disclosureNamed": "「{{target}}」で非公開データを送信"
+      },
+      "person_apps": {
+        "list": "{{computer}}で開いているアプリを確認",
+        "use": "{{computer}}で「{{app}}」を使用",
+        "press": "{{computer}}の「{{app}}」で「{{target}}」を押す",
+        "type": "{{computer}}の「{{app}}」で「{{target}}」と入力"
       },
       "replaceNamed": "{{target}}を置換",
       "replaceNamedWith": "{{target}}を{{source}}に置換",

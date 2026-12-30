@@ -6162,7 +6162,8 @@
       "noUndo": "Tidak bisa dibatalkan",
       "revert": "Bisa dibatalkan dengan revert",
       "unsent": "Tetap di draf: tidak ada yang dikirim",
-      "computer": "Bisa mengubah file di komputer tempat ia bekerja"
+      "computer": "Bisa mengubah file di komputer tempat ia bekerja",
+      "app": "Berlaku untuk aplikasi ini sampai permintaan ini selesai. Mengirim, membayar, atau menghapus akan bertanya lagi"
     },
     "seeWholeText": "Lihat seluruh teks",
     "requestDetails": "Detail permintaan",
@@ -6215,6 +6216,12 @@
         "destructionNamed": "Konfirmasi “{{target}}”, tidak bisa diurungkan",
         "disclosure": "Kirim data pribadi",
         "disclosureNamed": "Kirim data pribadi dengan “{{target}}”"
+      },
+      "person_apps": {
+        "list": "Lihat aplikasi yang terbuka di {{computer}}",
+        "use": "Gunakan “{{app}}” di {{computer}}",
+        "press": "Tekan “{{target}}” di “{{app}}” pada {{computer}}",
+        "type": "Ketik “{{target}}” di “{{app}}” pada {{computer}}"
       },
       "replaceNamed": "Ganti {{target}}",
       "replaceNamedWith": "Ganti {{target}} dengan {{source}}",

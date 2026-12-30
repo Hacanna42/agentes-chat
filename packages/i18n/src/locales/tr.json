@@ -6361,7 +6361,8 @@
       "noUndo": "Geri alınamaz",
       "revert": "Bir revert ile geri alınabilir",
       "unsent": "Taslaklarda kalır: hiçbir şey gönderilmez",
-      "computer": "Çalıştığı bilgisayardaki dosyaları değiştirebilir"
+      "computer": "Çalıştığı bilgisayardaki dosyaları değiştirebilir",
+      "app": "Bu istek bitene kadar bu uygulama için geçerli. Gönderme, ödeme veya silme yeniden sorar"
     },
     "seeWholeText": "Metnin tamamını gör",
     "requestDetails": "Talep ayrıntıları",
@@ -6418,6 +6419,12 @@
         "destructionNamed": "“{{target}}” işlemini onayla, geri alınamaz",
         "disclosure": "Özel verileri gönder",
         "disclosureNamed": "“{{target}}” ile özel verileri gönder"
+      },
+      "person_apps": {
+        "list": "{{computer}} üzerinde açık olan uygulamaları gör",
+        "use": "{{computer}} üzerinde “{{app}}” uygulamasını kullan",
+        "press": "{{computer}} üzerindeki “{{app}}” uygulamasında “{{target}}” öğesine bas",
+        "type": "{{computer}} üzerindeki “{{app}}” uygulamasına “{{target}}” yaz"
       },
       "replaceNamed": "{{target}} dosyasını değiştir",
       "replaceNamedWith": "{{target}} dosyasını {{source}} ile değiştir",

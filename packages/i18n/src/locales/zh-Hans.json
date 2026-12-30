@@ -6144,7 +6144,8 @@
       "noUndo": "无法撤销",
       "revert": "可以用 revert 撤销",
       "unsent": "留在草稿中：不会发送任何内容",
-      "computer": "可能会修改它工作所在电脑上的文件"
+      "computer": "可能会修改它工作所在电脑上的文件",
+      "app": "在这次请求结束前对这个应用有效。发送、付款或删除会再次询问"
     },
     "seeWholeText": "查看完整文本",
     "requestDetails": "请求详情",
@@ -6197,6 +6198,12 @@
         "destructionNamed": "确认“{{target}}”，无法撤销",
         "disclosure": "发送私密数据",
         "disclosureNamed": "用“{{target}}”发送私密数据"
+      },
+      "person_apps": {
+        "list": "查看 {{computer}} 上打开了哪些应用",
+        "use": "在 {{computer}} 上使用“{{app}}”",
+        "press": "在 {{computer}} 的“{{app}}”中按下“{{target}}”",
+        "type": "在 {{computer}} 的“{{app}}”中输入“{{target}}”"
       },
       "replaceNamed": "替换 {{target}}",
       "replaceNamedWith": "将 {{target}} 替换为 {{source}}",

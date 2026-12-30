@@ -6573,7 +6573,8 @@
       "noUndo": "No se puede deshacer",
       "revert": "Se puede deshacer con un revert",
       "unsent": "Queda en borradores: no se envía nada",
-      "computer": "Puede cambiar archivos en el ordenador donde trabaja"
+      "computer": "Puede cambiar archivos en el ordenador donde trabaja",
+      "app": "Vale para esta app hasta que termine este pedido. Enviar, pagar o borrar vuelve a preguntar"
     },
     "seeWholeText": "Ver el texto completo",
     "requestDetails": "Detalles de la solicitud",
@@ -6634,6 +6635,12 @@
         "destructionNamed": "Confirmar “{{target}}”, sin vuelta atrás",
         "disclosure": "Enviar datos privados",
         "disclosureNamed": "Enviar datos privados con “{{target}}”"
+      },
+      "person_apps": {
+        "list": "Ver qué apps están abiertas en {{computer}}",
+        "use": "Usar “{{app}}” en {{computer}}",
+        "press": "Pulsar “{{target}}” en “{{app}}”, en {{computer}}",
+        "type": "Escribir “{{target}}” en “{{app}}”, en {{computer}}"
       },
       "replaceNamed": "Reemplazar {{target}}",
       "replaceNamedWith": "Reemplazar {{target}} por {{source}}",

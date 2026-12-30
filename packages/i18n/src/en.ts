@@ -7381,6 +7381,8 @@ export const en = {
       unsent: "Stays in drafts: nothing is sent",
       /** Code the agent runs, on the computer it works on (its own or a person's paired one). */
       computer: "Can change files on the computer the agent works on",
+      /** The person's yes to one app on their computer: how far it goes. */
+      app: "Covers this app for the rest of this request. Sending, paying or deleting asks again",
     },
     seeWholeText: "See the whole text",
     requestDetails: "Request details",
@@ -7443,6 +7445,16 @@ export const en = {
         destructionNamed: "Confirm “{{target}}”, with no way back",
         disclosure: "Send private data",
         disclosureNamed: "Send private data with “{{target}}”",
+      },
+      /**
+       * What someone else's request does in the apps on the reader's own computer. `target`: the button's name in the
+       * app, the keys pressed or the text typed.
+       */
+      person_apps: {
+        list: "See which apps are open on {{computer}}",
+        use: "Use “{{app}}” on {{computer}}",
+        press: "Press “{{target}}” in “{{app}}” on {{computer}}",
+        type: "Type “{{target}}” in “{{app}}” on {{computer}}",
       },
       /** What a call does to a file of a connected Google Drive, by the file's own name. */
       replaceNamed: "Replace {{target}}",

@@ -6390,7 +6390,8 @@
       "noUndo": "Kann nicht rückgängig gemacht werden",
       "revert": "Mit einem Revert rückgängig zu machen",
       "unsent": "Bleibt in den Entwürfen: Es wird nichts gesendet",
-      "computer": "Kann Dateien auf dem Computer ändern, auf dem er arbeitet"
+      "computer": "Kann Dateien auf dem Computer ändern, auf dem er arbeitet",
+      "app": "Gilt für diese App, bis diese Anfrage erledigt ist. Senden, Bezahlen oder Löschen fragt erneut"
     },
     "seeWholeText": "Ganzen Text ansehen",
     "requestDetails": "Details der Anfrage",
@@ -6447,6 +6448,12 @@
         "destructionNamed": "„{{target}}“ bestätigen, ohne Weg zurück",
         "disclosure": "Private Daten senden",
         "disclosureNamed": "Private Daten mit „{{target}}“ senden"
+      },
+      "person_apps": {
+        "list": "Sehen, welche Apps auf {{computer}} geöffnet sind",
+        "use": "„{{app}}“ auf {{computer}} verwenden",
+        "press": "„{{target}}“ in „{{app}}“ auf {{computer}} drücken",
+        "type": "„{{target}}“ in „{{app}}“ auf {{computer}} eingeben"
       },
       "replaceNamed": "{{target}} ersetzen",
       "replaceNamedWith": "{{target}} durch {{source}} ersetzen",

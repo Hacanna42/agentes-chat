@@ -6946,6 +6946,7 @@ export const ptBR = {
       unsent: "Fica nos rascunhos: nada é enviado",
       /** Code the agent runs, on the computer it works on (its own or a person's paired one). */
       computer: "Pode mudar arquivos no computador em que ele trabalha",
+      app: "Vale para este app até o fim deste pedido. Enviar, pagar ou apagar pergunta de novo",
     },
     seeWholeText: "Ver o texto inteiro",
     requestDetails: "Detalhes do pedido",
@@ -7004,6 +7005,12 @@ export const ptBR = {
         destructionNamed: "Confirmar “{{target}}”, sem como desfazer",
         disclosure: "Enviar dados privados",
         disclosureNamed: "Enviar dados privados em “{{target}}”",
+      },
+      person_apps: {
+        list: "Ver quais apps estão abertos em {{computer}}",
+        use: "Usar “{{app}}” em {{computer}}",
+        press: "Apertar “{{target}}” em “{{app}}”, em {{computer}}",
+        type: "Digitar “{{target}}” em “{{app}}”, em {{computer}}",
       },
       replaceNamed: "Substituir {{target}}",
       replaceNamedWith: "Substituir {{target}} por {{source}}",

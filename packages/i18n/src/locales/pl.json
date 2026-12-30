@@ -6821,7 +6821,8 @@
       "noUndo": "Nie da się cofnąć",
       "revert": "Można cofnąć przez revert",
       "unsent": "Zostaje w wersjach roboczych: nic nie zostanie wysłane",
-      "computer": "Może zmieniać pliki na komputerze, na którym pracuje"
+      "computer": "Może zmieniać pliki na komputerze, na którym pracuje",
+      "app": "Dotyczy tej aplikacji do końca tej prośby. Wysyłanie, płacenie lub usuwanie zapyta ponownie"
     },
     "seeWholeText": "Zobacz cały tekst",
     "requestDetails": "Szczegóły prośby",
@@ -6886,6 +6887,12 @@
         "destructionNamed": "Potwierdź „{{target}}”, bez możliwości cofnięcia",
         "disclosure": "Wyślij prywatne dane",
         "disclosureNamed": "Wyślij prywatne dane przez „{{target}}”"
+      },
+      "person_apps": {
+        "list": "Zobacz, które aplikacje są otwarte na {{computer}}",
+        "use": "Użyj „{{app}}” na {{computer}}",
+        "press": "Naciśnij „{{target}}” w „{{app}}” na {{computer}}",
+        "type": "Wpisz „{{target}}” w „{{app}}” na {{computer}}"
       },
       "replaceNamed": "Zamień {{target}}",
       "replaceNamedWith": "Zamień {{target}} na {{source}}",

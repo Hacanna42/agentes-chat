@@ -6386,7 +6386,8 @@
       "noUndo": "Kan niet ongedaan worden gemaakt",
       "revert": "Kan ongedaan worden gemaakt met een revert",
       "unsent": "Blijft bij de concepten: er wordt niets verstuurd",
-      "computer": "Kan bestanden wijzigen op de computer waarop hij werkt"
+      "computer": "Kan bestanden wijzigen op de computer waarop hij werkt",
+      "app": "Geldt voor deze app tot dit verzoek klaar is. Verzenden, betalen of verwijderen vraagt opnieuw"
     },
     "seeWholeText": "Hele tekst bekijken",
     "requestDetails": "Details van het verzoek",
@@ -6443,6 +6444,12 @@
         "destructionNamed": "“{{target}}” bevestigen, zonder weg terug",
         "disclosure": "Privégegevens verzenden",
         "disclosureNamed": "Privégegevens verzenden met “{{target}}”"
+      },
+      "person_apps": {
+        "list": "Bekijken welke apps open zijn op {{computer}}",
+        "use": "“{{app}}” gebruiken op {{computer}}",
+        "press": "Op “{{target}}” drukken in “{{app}}” op {{computer}}",
+        "type": "“{{target}}” typen in “{{app}}” op {{computer}}"
       },
       "replaceNamed": "{{target}} vervangen",
       "replaceNamedWith": "{{target}} vervangen door {{source}}",

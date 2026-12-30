@@ -6579,7 +6579,8 @@
       "noUndo": "Irréversible",
       "revert": "Annulable avec un revert",
       "unsent": "Reste dans les brouillons : rien n'est envoyé",
-      "computer": "Peut modifier des fichiers sur l’ordinateur où il travaille"
+      "computer": "Peut modifier des fichiers sur l’ordinateur où il travaille",
+      "app": "Vaut pour cette app jusqu’à la fin de cette demande. Envoyer, payer ou supprimer redemande"
     },
     "seeWholeText": "Voir tout le texte",
     "requestDetails": "Détails de la demande",
@@ -6640,6 +6641,12 @@
         "destructionNamed": "Confirmer « {{target}} », sans retour possible",
         "disclosure": "Envoyer des données privées",
         "disclosureNamed": "Envoyer des données privées avec « {{target}} »"
+      },
+      "person_apps": {
+        "list": "Voir quelles apps sont ouvertes sur {{computer}}",
+        "use": "Utiliser « {{app}} » sur {{computer}}",
+        "press": "Appuyer sur « {{target}} » dans « {{app}} », sur {{computer}}",
+        "type": "Saisir « {{target}} » dans « {{app}} », sur {{computer}}"
       },
       "replaceNamed": "Remplacer {{target}}",
       "replaceNamedWith": "Remplacer {{target}} par {{source}}",
