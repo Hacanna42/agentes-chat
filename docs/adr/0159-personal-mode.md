@@ -270,15 +270,16 @@ the system's it can: that may turn dark at any time. The phone's Appearance has 
 The amendment of 2026-11-29 put who is in a channel in the place of its `#`, in both modes. In a team it didn't do what
 a picture in a list is for:
 
-- **It didn't say which channel.** An agent in it is a block of colour with two eyes (amendment of 2026-12-22), about 20
-  points wide. Nobody reads from that which agents they are, and the same few agents sit in most of a team's channels,
+- **It didn't say which channel.** An agent in it is a block of colour with two eyes (amendment of 2026-12-22), 24
+  points wide beside another, without the hat or the headphones it may wear. Nobody reads from that which agents they
+  are: there are eight preset colours, so agents share them. And the same few agents sit in most of a team's channels,
   so many rows had nearly the same picture.
-- **It said "someone" where there is a place.** A direct message leads with a face. A channel led with faces too, and one
-  with a single agent had the color and the eyes of the conversation with that agent: only the tile's edge and a small
+- **It said "someone" where there is a place.** A direct message leads with a face. A channel led with faces too, and
+  one with a single agent had the color and the eyes of the conversation with that agent: only the tile's edge and a small
   status square set them apart, too little to tell a place from someone at a glance.
 
-So in a team a channel is its `#` on the phone too, a lock when it is private and a speaker for voice (`channelIcon`), as
-on the web. A face now always means who you talk to. It is not the tile of before 2026-11-29, which was blue and the
+So in a team a channel is its `#` on the phone too, a lock when it is private and a speaker for voice (`channelIcon`),
+as on the web. A face now always means who you talk to. It is not the tile of before 2026-11-29, which was blue and the
 loudest thing on the list: in a list of conversations the mark stands bare in the faces' column, in the muted gray, and
 in the ink while something there is unread. Where it stands among round faces (Favoritos' strip, the switcher, a menu's
 heading) it has a quiet tile cornered like a face (`ChannelTile`).
