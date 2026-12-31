@@ -107,6 +107,10 @@ describe("Settings › This Mac: who uses it, and its phones", () => {
       await openWho(el, "Acme");
       await until(() => rowOf(dialog() as HTMLElement, "Acme")?.querySelector('[role="combobox"]'));
       expect(rowOf(dialog() as HTMLElement, "Acme")?.querySelector('[role="combobox"]')?.textContent).toBe("Only me");
+      // Agents work on this Mac: the choice is about the others, and the dialog says so.
+      expect(dialog()?.getAttribute("aria-labelledby")).toBeTruthy();
+      expect(dialog()?.textContent).toContain("Who can use this Mac through other agents");
+      expect(dialog()?.textContent).toContain("Agents that work on this computer use it for whoever can talk to them.");
       await act(async () => dialog()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
       await until(() => !dialog());
 
@@ -210,6 +214,7 @@ describe("Settings › This Mac: who uses it, and its phones", () => {
     return mount(
       SETTINGS,
       <PeoplePicker
+        title="Who can use this Mac"
         server="https://agentes.tail1234.ts.net"
         orgId="org_acme"
         ownerUserId="u_sam"

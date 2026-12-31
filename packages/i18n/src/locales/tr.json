@@ -20380,6 +20380,8 @@
     },
     "who": {
       "title": "Kimler kullanabilir",
+      "othersTitle": "Başka ajanlar aracılığıyla kimler kullanabilir",
+      "agentsHere": "Bu bilgisayarda çalışan ajanlar, onu kendileriyle konuşabilen herkes için kullanır.",
       "everyone": "Herkes",
       "only": "Yalnızca {{name}}",
       "onlyOwner": "Yalnızca sahibi",
@@ -20388,6 +20390,7 @@
       "roles_one": "{{count}} rol",
       "roles_other": "{{count}} rol",
       "phoneOnly": "{{who}}, yalnızca telefon",
+      "plusAgents": "{{who}}, ayrıca oradaki ajanlar",
       "sameAs": "{{host}} ile aynı",
       "sameAsMac": "Mac'iyle aynı",
       "rolesHint": "Bu role sahip herkes kullanabilir, rolü sonradan alanlar da.",

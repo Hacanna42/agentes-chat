@@ -891,6 +891,7 @@
       "people": "Belirli kişiler veya roller",
       "edit": "Düzenle",
       "pickTitle": "Bu {{device}} cihazını kimler kullanabilir",
+      "pickTitleOthers": "Bu {{device}} cihazını başka ajanlar aracılığıyla kimler kullanabilir",
       "search": "Kişi ara",
       "ownerAlways": "Sahibi olarak her zaman kullanabilirsiniz.",
       "save": "Kaydet",

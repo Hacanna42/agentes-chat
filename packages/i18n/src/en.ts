@@ -22160,6 +22160,9 @@ export const en = {
     },
     who: {
       title: "Who can use it",
+      /** In place of `title` on a computer agents work on, with `agentsHere` under it: the choice is about the others. */
+      othersTitle: "Who can use it through other agents",
+      agentsHere: "Agents that work on this computer use it for whoever can talk to them.",
       everyone: "Everyone",
       only: "Only {{name}}",
       onlyOwner: "Only the owner",
@@ -22168,6 +22171,8 @@ export const en = {
       roles_one: "{{count}} role",
       roles_other: "{{count}} roles",
       phoneOnly: "{{who}}, phone only",
+      /** A list row of a computer agents work on: "Only Sam, plus its agents". */
+      plusAgents: "{{who}}, plus its agents",
       sameAs: "Same as {{host}}",
       sameAsMac: "Same as its Mac",
       rolesHint: "Anyone with the role can use it, including whoever gets it later.",

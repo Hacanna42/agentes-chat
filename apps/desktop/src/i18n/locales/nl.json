@@ -891,6 +891,7 @@
       "people": "Bepaalde mensen of rollen",
       "edit": "Bewerken",
       "pickTitle": "Wie deze {{device}} mag gebruiken",
+      "pickTitleOthers": "Wie deze {{device}} via andere agents mag gebruiken",
       "search": "Mensen zoeken",
       "ownerAlways": "Jij kunt hem altijd gebruiken, als eigenaar.",
       "save": "Bewaren",

@@ -942,6 +942,7 @@ export const desktopPtBR = {
       people: "Pessoas ou cargos específicos",
       edit: "Editar",
       pickTitle: "Quem pode usar este {{device}}",
+      pickTitleOthers: "Quem pode usar este {{device}} por meio de outros agentes",
       search: "Buscar pessoas",
       ownerAlways: "Você sempre pode usar, como dono.",
       save: "Salvar",

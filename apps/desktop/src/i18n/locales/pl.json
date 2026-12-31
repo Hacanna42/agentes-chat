@@ -899,6 +899,7 @@
       "people": "Wybrane osoby lub role",
       "edit": "Edytuj",
       "pickTitle": "Kto może używać tego urządzenia ({{device}})",
+      "pickTitleOthers": "Kto może używać tego urządzenia ({{device}}) przez innych agentów",
       "search": "Szukaj osób",
       "ownerAlways": "Jako właściciel zawsze możesz z niego korzystać.",
       "save": "Zapisz",

@@ -887,6 +887,7 @@
       "people": "特定的人或角色",
       "edit": "编辑",
       "pickTitle": "谁可以使用这台 {{device}}",
+      "pickTitleOthers": "谁可以通过其他智能体使用这台 {{device}}",
       "search": "搜索成员",
       "ownerAlways": "作为所有者，你始终可以使用。",
       "save": "保存",

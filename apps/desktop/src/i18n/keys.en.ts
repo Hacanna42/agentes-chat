@@ -1043,6 +1043,8 @@ export const desktopEn = {
       people: "Specific people or roles",
       edit: "Edit",
       pickTitle: "Who can use this {{device}}",
+      /** In place of `pickTitle` where agents work on this computer: they use it for whoever can talk to them. */
+      pickTitleOthers: "Who can use this {{device}} through other agents",
       search: "Search people",
       ownerAlways: "You can always use it, as its owner.",
       save: "Save",

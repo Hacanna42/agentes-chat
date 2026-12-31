@@ -2267,6 +2267,9 @@
   "prefs.thisMac.pickTitle": {
     "value": "Who can use this {{device}}"
   },
+  "prefs.thisMac.pickTitleOthers": {
+    "value": "Who can use this {{device}} through other agents"
+  },
   "prefs.thisMac.search": {
     "value": "Search people"
   },

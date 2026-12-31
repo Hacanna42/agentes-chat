@@ -887,6 +887,7 @@
       "people": "特定の人またはロール",
       "edit": "編集",
       "pickTitle": "この{{device}}を使える人",
+      "pickTitleOthers": "ほかのエージェントを通じてこの{{device}}を使える人",
       "search": "人を検索",
       "ownerAlways": "所有者として、あなたはいつでも使えます。",
       "save": "保存",

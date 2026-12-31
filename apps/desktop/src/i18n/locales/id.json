@@ -887,6 +887,7 @@
       "people": "Orang atau peran tertentu",
       "edit": "Ubah",
       "pickTitle": "Siapa yang bisa memakai {{device}} ini",
+      "pickTitleOthers": "Siapa yang bisa memakai {{device}} ini lewat agen lain",
       "search": "Cari orang",
       "ownerAlways": "Kamu selalu bisa memakainya, sebagai pemilik.",
       "save": "Simpan",

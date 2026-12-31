@@ -887,6 +887,7 @@
       "people": "특정 사람 또는 역할",
       "edit": "편집",
       "pickTitle": "이 {{device}}를 사용할 수 있는 사람",
+      "pickTitleOthers": "다른 에이전트를 통해 이 {{device}}를 사용할 수 있는 사람",
       "search": "사람 검색",
       "ownerAlways": "소유자로서 언제든지 사용할 수 있어요.",
       "save": "저장",
