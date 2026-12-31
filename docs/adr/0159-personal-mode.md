@@ -274,7 +274,8 @@ a picture in a list is for:
   points wide. Nobody reads from that which agents they are, and the same few agents sit in most of a team's channels,
   so many rows had nearly the same picture.
 - **It said "someone" where there is a place.** A direct message leads with a face. A channel led with faces too, and one
-  with a single agent looked just like the conversation with that agent. Only opening it told them apart.
+  with a single agent had the color and the eyes of the conversation with that agent: only the tile's edge and a small
+  status square set them apart, too little to tell a place from someone at a glance.
 
 So in a team a channel is its `#` on the phone too, a lock when it is private and a speaker for voice (`channelIcon`), as
 on the web. A face now always means who you talk to. It is not the tile of before 2026-11-29, which was blue and the
