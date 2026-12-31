@@ -587,6 +587,8 @@ function WhoRow({
   };
   // Someone else's agents on a computer where every agent is this OS user: what they can reach, said once.
   const wider = audience.mode !== "owner" && !computer.systemMode && user;
+  // What "Only me" means: where agents work on this computer, it holds the others alone.
+  const others = computer.agentsHere;
 
   return (
     <>
@@ -597,7 +599,9 @@ function WhoRow({
         hint={hintFor(
           t,
           title,
-          wider ? t("desktop.prefs.thisMac.wider", { user }) : t("desktop.prefs.thisMac.whoDesc"),
+          wider
+            ? t(others ? "desktop.prefs.thisMac.widerOthers" : "desktop.prefs.thisMac.wider", { user })
+            : t(others ? "desktop.prefs.thisMac.whoDescOthers" : "desktop.prefs.thisMac.whoDesc"),
         )}
         status={
           audience.mode === "people" ? (
